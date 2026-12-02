@@ -61,7 +61,7 @@ Native Pi exclusively owns MCP configuration, transport, authentication, discove
 1. Configure servers in native `mcp.json`, then run `/reload` or start a new session.
 2. Use `/mcp` to inspect configuration and connection state. For authorized authentication, use the native manager or `/mcp login <server>` (`pi mcp login <server>` from a shell). Anonymous and API-key servers use ordinary native MCP configuration; OAuth uses native login.
 
-Consult [Pi's MCP guide](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) for exact settings and authentication procedures. Never put secrets in repository files, URLs, or tool arguments. Pipkin does not edit MCP configuration or credentials.
+Consult [Pi's MCP guide](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) for exact settings and authentication procedures. Never put secrets in repository files, URLs, or tool arguments. Pipkin does not manage MCP configuration or credentials.
 
 ### Worker documentation
 
@@ -102,7 +102,7 @@ An entry is an exact path or has one complete `*` segment before a non-empty lit
 
 Files are limited to 64 KiB; each scope permits 64 entries of at most 1,024 characters, and both scopes resolve at most 256 concrete roots. Present malformed files, wrong-scope fields, invalid entries, and failed validation produce bounded, scope-labeled `/sandbox` diagnostics while valid sibling fields and entries still apply. Missing project files are silent. Configuration is snapshotted at session construction: run Pi's `/reload` after a change; Pipkin does not watch files mid-session.
 
-Configured project roots must be ignored and untracked, and remain narrow repository-read-only exceptions. Git and Pi/Pipkin configuration always remain read-only. Global roots cannot overlap the workspace, configuration, Git administration, home/root, temporary roots, direct `PATH` directories, effective XDG configuration, or macOS preferences; a deliberately selected narrow child such as `~/Library/pnpm/store` is allowed when safe. `/sandbox` reports the configured-root count and bounded configuration problems without listing every path.
+Configured project roots must be ignored and untracked, and remain narrow repository-read-only exceptions. They cannot overlap Git administration or global Pi/Pipkin configuration. Global roots cannot overlap the workspace, global configuration, Git administration, home/root, temporary roots, direct `PATH` directories, effective XDG configuration, or macOS preferences; a deliberately selected narrow child such as `~/Library/pnpm/store` is allowed when safe. `/sandbox` reports the configured-root count and bounded configuration problems without listing every path.
 
 ## Model presets
 

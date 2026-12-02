@@ -873,13 +873,14 @@ printf last`,
   it.skipIf(
     process.platform !== "darwin" || process.env.PIPKIN_SEATBELT_SMOKE !== "1",
   )(
-    "enforces repository protection while allowing temp writes, child signals and managed stop",
+    "enforces write modes while allowing temp writes, child signals and managed stop",
     async () => {
       const { workspace } = fixture();
+      let repositoryReadOnly = false;
       const runtime = createSandboxBashRuntime({
         policy: await resolveSandboxPolicy({ sessionCwd: workspace }),
         enabled: () => true,
-        repositoryReadOnly: () => true,
+        repositoryReadOnly: () => repositoryReadOnly,
       });
       try {
         const exec = (command: string) =>
@@ -888,11 +889,19 @@ printf last`,
             timeout: 5,
           });
         expect(
+          (await exec("mkdir .pi && printf '{}' > .pi/mcp.json")).exitCode,
+        ).toBe(0);
+        repositoryReadOnly = true;
+        expect(
           (await exec('f=$(mktemp "$TMPDIR/pipkin-smoke.XXXXXXXX") && rm "$f"'))
             .exitCode,
         ).toBe(0);
-        expect((await exec("touch denied")).exitCode).not.toBe(0);
-        expect(existsSync(join(workspace, "denied"))).toBe(false);
+        expect((await exec("printf denied > .pi/mcp.json")).exitCode).not.toBe(
+          0,
+        );
+        expect(readFileSync(join(workspace, ".pi/mcp.json"), "utf8")).toBe(
+          "{}",
+        );
         expect(
           (
             await exec(

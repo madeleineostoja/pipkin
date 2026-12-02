@@ -151,12 +151,11 @@ describe("Sandbox direct writes", () => {
     });
   });
 
-  it("allows configured roots but gives Git and Pipkin configuration deny precedence", () => {
-    const { policy, workspace } = fixture();
+  it("applies workspace modes to project configuration but always protects global configuration", () => {
+    const { policy, temporaryRoot, workspace } = fixture();
     const configured = join(workspace, "generated");
     mkdirSync(configured);
-    const pipkin = join(workspace, ".pi", "pipkin");
-    mkdirSync(pipkin, { recursive: true });
+    const globalConfig = join(temporaryRoot, "agent");
     const configuredPolicy = {
       ...policy,
       git: {
@@ -165,7 +164,7 @@ describe("Sandbox direct writes", () => {
         commonGitDir: join(workspace, ".git"),
       },
       configuredWritableRoots: [realpathSync(configured)],
-      configurationRoots: [realpathSync(join(workspace, ".pi"))],
+      configurationRoots: [globalConfig],
     };
     expect(
       decideDirectWrite(
@@ -176,13 +175,13 @@ describe("Sandbox direct writes", () => {
     ).toMatchObject({ kind: "allow" });
     expect(
       decideDirectWrite(
-        ".pi/pipkin/config.json",
+        ".pi/mcp.json",
         configuredPolicy,
         "repository-read-only",
       ),
     ).toMatchObject({
       kind: "deny",
-      reason: expect.stringContaining("cannot be modified"),
+      reason: expect.stringContaining("cannot modify the repository"),
     });
     expect(
       decideDirectWrite(".git/index", configuredPolicy, "workspace-write"),
@@ -191,18 +190,23 @@ describe("Sandbox direct writes", () => {
       decideDirectWrite(".git/index", configuredPolicy, "repository-read-only"),
     ).toMatchObject({
       kind: "deny",
-      reason: expect.stringContaining("Git and Pipkin"),
+      reason: expect.stringContaining("Git administration"),
     });
     expect(
-      decideDirectWrite(
-        ".pi/pipkin/config.json",
-        configuredPolicy,
-        "workspace-write",
-      ),
-    ).toMatchObject({
-      kind: "deny",
-      reason: expect.stringContaining("Pipkin configuration"),
-    });
+      decideDirectWrite(".pi/mcp.json", configuredPolicy, "workspace-write"),
+    ).toMatchObject({ kind: "allow" });
+    for (const mode of ["workspace-write", "repository-read-only"] as const) {
+      expect(
+        decideDirectWrite(
+          join(globalConfig, "mcp.json"),
+          configuredPolicy,
+          mode,
+        ),
+      ).toMatchObject({
+        kind: "deny",
+        reason: expect.stringContaining("global Pi configuration"),
+      });
+    }
   });
 
   it("keeps direct mutation repository-read-only even for dependency runtime state", () => {

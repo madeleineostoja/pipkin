@@ -78,7 +78,7 @@ Stateful cross-entrypoint coordination uses an explicit host identity:
 - Each child receives a distinct event bus, isolated Processes runtime, in-memory SessionManager, full ordered bundle, explicitly activated native codemode/tool-search, and an SDK allowlist that filters the actual callable catalogue even after late registration. Public agent controls are never callable in workers; private completion stays model-only. Subagents' native MCP selection exposes only approved Context7 documentation metadata with hidden-default policy and no unrelated extension registrations or worker authentication commands.
 - Child Sandbox policy is a spawn-time snapshot, not live synchronization.
 
-On enabled macOS sessions, repository-read-only children deny source and Git writes after dynamic Seatbelt allows, while exempting discovered package `node_modules` trees as disposable Bash runtime state and validated configured generated roots. Direct `write` and `edit` may use only canonical temporary roots and those configured generated roots, never tracked source, Git, or Pipkin configuration. Linux has no kernel enforcement. This is trusted-agent accidental-write protection, not hostile-code isolation.
+On enabled macOS sessions, repository-read-only children deny source and Git writes after dynamic Seatbelt allows, while exempting discovered package `node_modules` trees as disposable Bash runtime state and validated configured generated roots. Direct `write` and `edit` may use only canonical temporary roots and those configured generated roots, never tracked source, Git, or global Pi/Pipkin configuration. Linux has no kernel enforcement. This is trusted-agent accidental-write protection, not hostile-code isolation.
 
 ## Shared concurrent files
 

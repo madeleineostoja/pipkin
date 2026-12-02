@@ -154,7 +154,7 @@ describe("Sandbox Seatbelt profile", () => {
     );
   });
 
-  it("keeps Git writable in workspace-write mode while locking Pipkin configuration", () => {
+  it("keeps Git writable in workspace-write mode while locking global configuration", () => {
     const workspaceWrite: SandboxPolicy = {
       ...policy,
       git: {
@@ -162,7 +162,7 @@ describe("Sandbox Seatbelt profile", () => {
         worktreeGitDir: "/workspace/.git",
         commonGitDir: "/workspace/.git",
       },
-      configurationRoots: ["/workspace/.pi"],
+      configurationRoots: ["/home/user/.pi/agent"],
     };
     const arguments_ = sandboxArguments({
       policy: workspaceWrite,
@@ -170,7 +170,7 @@ describe("Sandbox Seatbelt profile", () => {
       writeMode: "workspace-write",
     });
     expect(arguments_).toEqual(
-      expect.arrayContaining(["-D", "locked0=/workspace/.pi"]),
+      expect.arrayContaining(["-D", "locked0=/home/user/.pi/agent"]),
     );
     expect(arguments_).not.toContain("locked0=/workspace/.git");
     expect(
@@ -178,11 +178,11 @@ describe("Sandbox Seatbelt profile", () => {
     ).not.toContain('(param "locked1")');
   });
 
-  it("permits a configured repository descendant but locks Pipkin configuration", () => {
+  it("permits a configured repository descendant but locks global configuration", () => {
     const configured: SandboxPolicy = {
       ...policy,
       configuredWritableRoots: ["/workspace/generated"],
-      configurationRoots: ["/workspace/.pi"],
+      configurationRoots: ["/home/user/.pi/agent"],
       writableRoots: ["/workspace", "/workspace/generated", "/temporary"],
     };
     const arguments_ = sandboxArguments({
@@ -197,7 +197,7 @@ describe("Sandbox Seatbelt profile", () => {
         "-D",
         "exception0=/workspace/generated",
         "-D",
-        "locked0=/workspace/.pi",
+        "locked0=/home/user/.pi/agent",
       ]),
     );
     expect(

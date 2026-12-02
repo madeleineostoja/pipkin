@@ -98,7 +98,6 @@ export function createSandboxSessionController(options: {
                   ...project.issues,
                 ],
                 globalConfigPath: global.path,
-                projectConfigPath: project.path,
               };
             },
           });

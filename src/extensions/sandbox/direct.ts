@@ -96,18 +96,20 @@ export function decideDirectWrite(
     const gitRoots = policy.git
       ? [policy.git.worktreeGitDir, policy.git.commonGitDir]
       : [];
+    if (configurationRoots.some((root) => pathIsWithin(target, root))) {
+      return {
+        kind: "deny",
+        reason: "Sandbox: global Pi configuration cannot be modified.",
+        target,
+      };
+    }
     if (
-      [
-        ...configurationRoots,
-        ...(writeMode === "repository-read-only" ? gitRoots : []),
-      ].some((root) => pathIsWithin(target, root))
+      writeMode === "repository-read-only" &&
+      gitRoots.some((root) => pathIsWithin(target, root))
     ) {
       return {
         kind: "deny",
-        reason:
-          writeMode === "repository-read-only"
-            ? "Sandbox: Git and Pipkin configuration cannot be modified."
-            : "Sandbox: Pipkin configuration cannot be modified.",
+        reason: "Sandbox: Git administration cannot be modified.",
         target,
       };
     }

@@ -182,9 +182,6 @@ describe("Sandbox lifecycle", () => {
           "/canonical-workspace",
         );
         expect(configured?.globalConfigPath).toBe("/agent/pipkin/config.json");
-        expect(configured?.projectConfigPath).toBe(
-          "/canonical-workspace/.pi/pipkin/config.json",
-        );
         return {
           ...policy,
           configuredWritableRoots: Object.freeze([

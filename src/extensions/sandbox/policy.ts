@@ -37,7 +37,7 @@ export type SandboxPolicy = Readonly<{
     scope: "global" | "project";
   }>[];
   configuredIssues?: readonly ConfigIssue[];
-  /** Pi/Pipkin configuration remains read-only even when repository writes are narrowed. */
+  /** Global Pi/Pipkin configuration remains read-only in both modes. */
   configurationRoots?: readonly string[];
   writableRoots: readonly string[];
   creationRoots: readonly string[];
@@ -425,7 +425,6 @@ type ConfiguredInput = Readonly<{
   project?: readonly string[];
   issues?: readonly ConfigIssue[];
   globalConfigPath?: string;
-  projectConfigPath?: string;
 }>;
 
 type ConfiguredRoot = Readonly<{ path: string; scope: "global" | "project" }>;
@@ -862,10 +861,12 @@ export async function resolveSandboxPolicy(
   );
   const configuredInput =
     options.configured ?? options.configurationForWorkspace?.(workspaceRoot);
+  const globalConfigPath = configuredInput?.globalConfigPath;
+  const globalConfigRoot = globalConfigPath
+    ? protectedDirectory(dirname(dirname(globalConfigPath)))
+    : undefined;
   const configurationRoots = Object.freeze(
-    [configuredInput?.globalConfigPath, configuredInput?.projectConfigPath]
-      .map((path) => path && protectedDirectory(dirname(dirname(path))))
-      .filter((path): path is string => path !== undefined),
+    globalConfigRoot ? [globalConfigRoot] : [],
   );
   const runtimeCandidates = standardRuntimeRootCandidates({
     env,
