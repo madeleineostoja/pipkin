@@ -1,8 +1,11 @@
+import { tmpdir } from "node:os";
 import {
   SessionManager,
   type AgentSession,
+  type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { bindOutputScope, createOutputScope } from "#context/retained-output";
 import {
   createManagedSessionHarness,
   managedSessionContext,
@@ -33,6 +36,7 @@ function fakePi() {
     pi: {
       getActiveTools: (): string[] => [],
       sendMessage: (message: Message) => messages.push(message),
+      appendUsage: vi.fn<ExtensionAPI["appendUsage"]>(),
     },
   };
 }
@@ -71,6 +75,7 @@ function makeSession(result = "done") {
     messages: [] as AgentSession["messages"],
     sessionId: "session-id",
     sessionFile: undefined,
+    sessionManager: SessionManager.inMemory(),
     subscribe: vi.fn<AgentSession["subscribe"]>(() => vi.fn()),
     getAllTools: vi.fn(() => []),
     extensionRunner,
@@ -1627,8 +1632,9 @@ describe("SubagentRuntime", () => {
     expect(faux.state.callCount).toBe(1);
   });
 
-  it("keeps nested Explore usable through Pi's live tool loop beside completion", async () => {
-    const { pi } = fakePi();
+  it("records all turns of a managed worker and nested Explore in the host session once", async ({
+    onTestFinished,
+  }) => {
     const { createSession, faux, model, modelRegistry } =
       await createRealSessionHarness([
         fauxAssistantMessage(
@@ -1638,7 +1644,10 @@ describe("SubagentRuntime", () => {
             { id: "explore" },
           ),
         ),
-        fauxAssistantMessage("The runtime is in runtime.ts."),
+        {
+          ...fauxAssistantMessage("The runtime is in runtime.ts."),
+          responseModel: "explore-response",
+        },
         fauxAssistantMessage(
           fauxToolCall(
             MANAGED_COMPLETION_TOOL_NAME,
@@ -1647,12 +1656,30 @@ describe("SubagentRuntime", () => {
           ),
         ),
       ]);
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession,
-      modelPresets: {
-        low: { model: `${TEST_PROVIDER}/${TEST_MODEL}`, thinking: "low" },
-      },
+    let runtime!: SubagentRuntime;
+    const hostHarness = await createManagedSessionHarness([], {
+      extensionFactories: [
+        (pi) => {
+          pi.on("session_start", (_event, ctx) => {
+            const scope = createOutputScope(tmpdir(), ctx);
+            const unbind = bindOutputScope(pi.events, scope);
+            onTestFinished(() => {
+              unbind();
+              scope.release();
+            });
+          });
+          runtime = new SubagentRuntime(pi, {
+            createSession,
+            modelPresets: {
+              low: { model: `${TEST_PROVIDER}/${TEST_MODEL}`, thinking: "low" },
+            },
+          });
+        },
+      ],
     });
+    const { session: host } = await hostHarness.createSession();
+    onTestFinished(() => host.dispose());
+    await host.bindExtensions({ mode: "print" });
 
     const final = await runtime.runManagedAgent({
       type: "General",
@@ -1670,6 +1697,44 @@ describe("SubagentRuntime", () => {
       result: { result: "exploration complete" },
     });
     expect(faux.state.callCount).toBe(3);
+    await runtime.wait(final.id);
+    const child = runtime
+      .snapshots({ includeNested: true })
+      .find((snapshot) => snapshot.type === "Explore");
+    const usageEntries = host.sessionManager
+      .getEntries()
+      .filter((entry) => entry.type === "usage");
+    expect(
+      usageEntries.map(({ kind, provider, model, note }) => ({
+        kind,
+        provider,
+        model,
+        note,
+      })),
+    ).toEqual([
+      {
+        kind: "subagent",
+        provider: TEST_PROVIDER,
+        model: "explore-response",
+        note: child?.id,
+      },
+      {
+        kind: "subagent",
+        provider: TEST_PROVIDER,
+        model: TEST_MODEL,
+        note: final.id,
+      },
+      {
+        kind: "subagent",
+        provider: TEST_PROVIDER,
+        model: TEST_MODEL,
+        note: final.id,
+      },
+    ]);
+    expect(host.getSessionStats().tokens.total).toBe(
+      final.health!.tokensTotal! + child!.health!.tokensTotal!,
+    );
+    expect(host.sessionManager.buildSessionContext().messages).toEqual([]);
   });
 
   it("stops an externally cancelled live child before completion through Pi's loop", async () => {
@@ -1732,6 +1797,16 @@ describe("SubagentRuntime", () => {
     expect(final.result).toBeUndefined();
     expect(cancelled).toHaveBeenCalledOnce();
     expect(faux.state.callCount).toBe(1);
+    expect(pi.appendUsage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "subagent",
+        provider: TEST_PROVIDER,
+        model: TEST_MODEL,
+        usage: expect.objectContaining({
+          totalTokens: final.health?.tokensTotal,
+        }),
+      }),
+    );
   });
 
   it.each([

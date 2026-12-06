@@ -29,6 +29,7 @@ import {
   toolResultRenderer,
 } from "#lib/ui/tool-result-renderer";
 import { parseModelRef } from "#lib/model-ref";
+import { recordedUsage } from "#lib/recorded-usage";
 import { prepareSandboxChild, type SandboxWriteMode } from "#sandbox/runtime";
 import type { ModelPreset, ThinkingLevel } from "#lib/config";
 import { Type, type Static, type TSchema } from "typebox";
@@ -1892,6 +1893,32 @@ export class SubagentRuntime {
     };
   }
 
+  #appendWorkerUsage(session: AgentSession, record: RuntimeRecord): void {
+    if (record.runtimeSessionId !== this.#currentSessionId) {
+      return;
+    }
+    // Compaction drops messages from live context, not from session history.
+    for (const { provider, model, usage } of recordedUsage(
+      session.sessionManager.getEntries(),
+    )) {
+      if (
+        usage.input ||
+        usage.output ||
+        usage.cacheRead ||
+        usage.cacheWrite ||
+        usage.cost.total
+      ) {
+        this.pi.appendUsage({
+          kind: "subagent",
+          provider: provider ?? "pipkin",
+          model: model ?? "unattributed",
+          usage,
+          note: record.id,
+        });
+      }
+    }
+  }
+
   async #disposeSession(
     session: AgentSession,
     record?: RuntimeRecord,
@@ -1906,6 +1933,13 @@ export class SubagentRuntime {
     } catch {
       // Child shutdown is best-effort; disposal must still complete.
     } finally {
+      if (record) {
+        try {
+          this.#appendWorkerUsage(session, record);
+        } catch {
+          // An accounting write failure must not affect the result or disposal.
+        }
+      }
       try {
         if (record?.finalizeOutput && record.outputChild) {
           await record.finalizeOutput(

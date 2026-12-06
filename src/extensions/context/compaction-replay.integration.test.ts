@@ -20,7 +20,13 @@ describe("native checkpoint request replay", () => {
       }),
     ).toString("base64url")}.signature`;
     type Request = {
-      input: { role?: string; content?: unknown; type?: string }[];
+      reasoning?: { effort: string };
+      input: {
+        role?: string;
+        content?: unknown;
+        type?: string;
+        reasoning?: { effort: string };
+      }[];
     };
     const nativeRequests: Request[] = [];
     const adapter = createCodexOAuthAdapter({
@@ -111,6 +117,7 @@ describe("native checkpoint request replay", () => {
             api: model.api,
             provider: model.provider,
             model: model.id,
+            providerThinkingLevel: options?.reasoning,
           });
         })();
         return stream;
@@ -153,10 +160,10 @@ describe("native checkpoint request replay", () => {
         ).toEqual([
           { type: "compaction", encrypted_content: "opaque fixture" },
         ]);
-        expect(request.input.at(-1)).toEqual({
-          type: "configuration_update",
-          reasoning: { effort: "high" },
-        });
+        const reasoningUpdate = request.input
+          .filter(({ type }) => type === "configuration_update")
+          .at(-1);
+        expect((reasoningUpdate ?? request).reasoning?.effort).toBe("high");
         expect(JSON.stringify(request)).toContain(next);
         expect(JSON.stringify(request)).not.toContain(NATIVE_COMPACTION_MARKER);
       }

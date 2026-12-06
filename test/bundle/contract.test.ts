@@ -280,6 +280,7 @@ async function createBundleRunner(
       sendMessage: () => {},
       sendUserMessage: () => {},
       appendEntry: () => {},
+      appendUsage: () => {},
       setSessionName: () => {},
       getSessionName: () => undefined,
       setLabel: () => {},

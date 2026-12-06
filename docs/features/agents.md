@@ -53,6 +53,8 @@ The shared live Activity projection removes settled rows immediately. It keeps d
 
 Implement owns its scheduler-managed agents. `/agents` shows only their non-selectable active count, not individually controllable workers. Public lifecycle tools cannot inspect or control them. Child sessions are in-memory and never appear in `/resume`; no child resume durability is promised.
 
+When a worker settles, including on failure or stop, Pipkin records its available model usage on the parent session’s active branch. Public agents, Implement workers, and nested Explore each contribute their own usage once. The footer and Pi’s `/session` include these records without adding worker messages to the parent transcript or model context. Tool and summary usage with no model attribution appears as `pipkin/unattributed`.
+
 ## Worker capabilities and restrictions
 
 Tool-using workers explicitly load native codemode/tool-search factories, activate them with supported child settings/loadout, and complete `bindExtensions()`. They load the entire ordered Pipkin bundle, independent of a user's accidental global native activation. Each child has its own event bus and isolated extension, Browser, and Processes state.
