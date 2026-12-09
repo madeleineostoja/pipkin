@@ -12,23 +12,16 @@ export const ACTIVITY_TEXT_BYTE_LIMIT = 960;
 export const ACTIVITY_DETAIL_CODEPOINT_LIMIT = 480;
 export const ACTIVITY_DETAIL_BYTE_LIMIT = 1_920;
 export const ACTIVITY_TIMESTAMP_MAX = 8_640_000_000_000;
-export const ACTIVITY_PROGRESS_MAX = 1_000_000_000;
 const generationPrefix = `${Date.now().toString(36)}-`;
 let nextGeneration = 1;
 
-export type ActivityIdentity = { source: string; id: string };
 export type ActivityState = "queued" | "running" | "waiting";
 export type ActivityRecord = {
   id: string;
-  parent?: ActivityIdentity;
   label: string;
   title: string;
   detail?: string;
-  expandedMetric?: string;
-  expandedOnly?: boolean;
-  metric?: string;
   state: ActivityState;
-  progress?: { completed: number; total: number };
   startedAt?: number;
   updatedAt: number;
 };
@@ -85,28 +78,6 @@ function validTimestamp(value: unknown): value is number {
   );
 }
 
-function validProgressCount(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= ACTIVITY_PROGRESS_MAX
-  );
-}
-
-export function validateActivityIdentity(
-  value: unknown,
-): value is ActivityIdentity {
-  return (
-    isObject(value) &&
-    hasOnlyKeys(value, ["source", "id"]) &&
-    typeof value.source === "string" &&
-    SOURCE_PATTERN.test(value.source) &&
-    typeof value.id === "string" &&
-    ID_PATTERN.test(value.id)
-  );
-}
-
 export function validateActivityRecord(
   value: unknown,
 ): value is ActivityRecord {
@@ -114,15 +85,10 @@ export function validateActivityRecord(
     !isObject(value) ||
     !hasOnlyKeys(value, [
       "id",
-      "parent",
       "label",
       "title",
       "detail",
-      "expandedMetric",
-      "expandedOnly",
-      "metric",
       "state",
-      "progress",
       "startedAt",
       "updatedAt",
     ])
@@ -149,43 +115,8 @@ export function validateActivityRecord(
   ) {
     return false;
   }
-  if (
-    value.expandedOnly !== undefined &&
-    typeof value.expandedOnly !== "boolean"
-  ) {
-    return false;
-  }
-  if (value.expandedMetric !== undefined && !validText(value.expandedMetric)) {
-    return false;
-  }
-  if (
-    value.metric !== undefined &&
-    !validText(
-      value.metric,
-      ACTIVITY_TEXT_CODEPOINT_LIMIT,
-      ACTIVITY_TEXT_BYTE_LIMIT,
-    )
-  ) {
-    return false;
-  }
-  if (value.parent !== undefined && !validateActivityIdentity(value.parent)) {
-    return false;
-  }
   if (value.startedAt !== undefined && !validTimestamp(value.startedAt)) {
     return false;
-  }
-  if (value.progress !== undefined) {
-    const progress = isObject(value.progress) ? value.progress : undefined;
-    if (
-      !progress ||
-      !hasOnlyKeys(progress, ["completed", "total"]) ||
-      !validProgressCount(progress.completed) ||
-      !validProgressCount(progress.total) ||
-      progress.total < 1 ||
-      progress.completed > progress.total
-    ) {
-      return false;
-    }
   }
   return true;
 }

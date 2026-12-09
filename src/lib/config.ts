@@ -17,7 +17,7 @@ export const MAX_CONFIG_BYTES = 64 * 1024;
 export const MAX_SANDBOX_WRITABLE_ENTRIES = 64;
 export const MAX_SANDBOX_WRITABLE_LENGTH = 1024;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-export type ModelPresetName = "utility" | "low" | "high";
+type ModelPresetName = "utility";
 export type ModelPreset = Readonly<{ model: string; thinking: ThinkingLevel }>;
 export type ConfigScope = "global" | "project";
 export type ConfigIssue = Readonly<{
@@ -53,7 +53,7 @@ export const SandboxConfigSchema = z
 type FileReader = (path: string, encoding: "utf8") => string;
 type Issue = (field: string, message: string) => void;
 
-const MODEL_PRESETS = ["utility", "low", "high"] as const;
+const MODEL_PRESETS = ["utility"] as const;
 const thinkingLevels = new Set<string>(THINKING_LEVELS);
 const MAX_ISSUES = 32;
 
@@ -203,7 +203,7 @@ function parsePipkinValue(
   const modelsValue = root?.models;
   const modelsInput = isRecord(modelsValue) ? modelsValue : undefined;
   if (!modelsInput) {
-    issue("models", "must be an object with utility, low, and high presets");
+    issue("models", "must be an object with a utility preset");
   }
   const models: Partial<Record<ModelPresetName, ModelPreset>> = {};
   for (const name of MODEL_PRESETS) {

@@ -3,7 +3,6 @@ import { createRetainedBashDefinition } from "./execution.ts";
 import { registerSandboxCommand } from "./command.js";
 import { createSandboxDenialRecorder } from "./denials.js";
 import { createSandboxSessionController } from "./lifecycle.js";
-import { bindSandboxHost, type SandboxHostBinding } from "./runtime.js";
 import { createSandboxSessionState } from "./state.js";
 import { createSandboxToolGate } from "./tool-gate.js";
 
@@ -18,29 +17,15 @@ export default function (pi: ExtensionAPI): void {
     host: pi.events,
   });
 
-  let hostBinding: SandboxHostBinding | undefined;
-
   registerSandboxCommand({ pi, state, denials, supportedMac });
   pi.on("session_start", async (event, ctx) => {
-    hostBinding?.dispose();
-    hostBinding = bindSandboxHost(pi.events, state.enabled, state.writeMode);
-    const started = await session.sessionStart(
-      event,
-      ctx,
-      hostBinding.inherited,
-    );
+    const started = await session.sessionStart(event, ctx);
     pi.registerTool(
       createRetainedBashDefinition(pi.events, ctx.cwd, started.runtime),
     );
   });
   pi.on("session_shutdown", async (_event, ctx) => {
-    const binding = hostBinding;
-    hostBinding = undefined;
-    try {
-      await session.sessionShutdown(ctx);
-    } finally {
-      binding?.dispose();
-    }
+    await session.sessionShutdown(ctx);
   });
   pi.on("tool_call", createSandboxToolGate({ state, denials, supportedMac }));
 }

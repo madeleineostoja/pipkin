@@ -7,7 +7,6 @@ export const expectedExtensions = [
   "./src/extensions/guidance/index.ts",
   "./src/extensions/lsp/index.ts",
   "./src/extensions/processes/index.ts",
-  "./src/extensions/subagents/index.ts",
   "./src/extensions/history/index.ts",
   "./src/extensions/web/index.ts",
   "./src/extensions/browser/index.ts",
@@ -30,12 +29,6 @@ export const expectedTools = {
   process_inspect: "processes",
   process_wait: "processes",
   process_stop: "processes",
-  agent_start: "subagents",
-  agent_wait: "subagents",
-  agent_list: "subagents",
-  agent_inspect: "subagents",
-  agent_stop: "subagents",
-  agent_steer: "subagents",
   history_search: "history",
   history_read: "history",
   web_fetch: "web",
@@ -67,7 +60,6 @@ export const expectedTools = {
 };
 export const expectedDirectTools = [
   "bash",
-  "agent_start",
   "process_start",
   "read_output",
   "papercut_record",
@@ -79,10 +71,6 @@ export const expectedCommands = {
   sandbox: "sandbox",
   readonly: "readonly",
   processes: "processes",
-  agents: "subagents",
   history: "history",
   papercuts: "papercuts",
 };
-export const privateExposures = {
-  explore: "direct",
-} as const;

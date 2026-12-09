@@ -267,16 +267,9 @@ function nestedCallDetail(call: NestedCall): string {
     detail = field("path");
   } else if (call.name.startsWith("lsp_")) {
     detail = field("file");
-  } else if (call.name === "agent_start" || call.name === "process_start") {
+  } else if (call.name === "process_start") {
     detail = field("description");
-    if (!detail && call.name === "agent_start") {
-      detail = field("type");
-    }
-  } else if (
-    /^(?:agent_(?:inspect|wait|stop|steer)|process_(?:inspect|wait|stop))$/u.test(
-      call.name,
-    )
-  ) {
+  } else if (/^process_(?:inspect|wait|stop)$/u.test(call.name)) {
     detail = field("id");
   } else if (
     [

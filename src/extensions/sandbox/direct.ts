@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pathIsWithin, type SandboxPolicy } from "./policy.js";
-import type { SandboxWriteMode } from "./write-mode.js";
 
 export type DirectWriteDecision =
   | Readonly<{ kind: "allow"; target: string }>
@@ -85,7 +84,6 @@ export function effectiveTarget(rawPath: string, sessionCwd: string): string {
 export function decideDirectWrite(
   rawPath: unknown,
   policy: SandboxPolicy,
-  writeMode: SandboxWriteMode = "workspace-write",
 ): DirectWriteDecision {
   if (typeof rawPath !== "string" || rawPath.length === 0) {
     return { kind: "deny", reason: "Sandbox: filesystem path is required." };
@@ -93,9 +91,6 @@ export function decideDirectWrite(
   try {
     const target = effectiveTarget(rawPath, policy.sessionCwd);
     const configurationRoots = policy.configurationRoots ?? [];
-    const gitRoots = policy.git
-      ? [policy.git.worktreeGitDir, policy.git.commonGitDir]
-      : [];
     if (configurationRoots.some((root) => pathIsWithin(target, root))) {
       return {
         kind: "deny",
@@ -103,30 +98,7 @@ export function decideDirectWrite(
         target,
       };
     }
-    if (
-      writeMode === "repository-read-only" &&
-      gitRoots.some((root) => pathIsWithin(target, root))
-    ) {
-      return {
-        kind: "deny",
-        reason: "Sandbox: Git administration cannot be modified.",
-        target,
-      };
-    }
     const configuredRoots = policy.configuredWritableRoots ?? [];
-    if (
-      writeMode === "repository-read-only" &&
-      pathIsWithin(target, policy.workspaceRoot)
-    ) {
-      if (!configuredRoots.some((root) => pathIsWithin(target, root))) {
-        return {
-          kind: "deny",
-          reason:
-            "Sandbox: repository-read-only children cannot modify the repository.",
-          target,
-        };
-      }
-    }
     const directRoots = [
       policy.workspaceRoot,
       ...policy.temporaryRoots,
@@ -150,12 +122,7 @@ export function decideDirectMutation(
     tool: "write" | "edit";
     input: Readonly<{ path?: unknown }>;
     policy: SandboxPolicy;
-    writeMode?: SandboxWriteMode;
   }>,
 ): DirectWriteDecision {
-  return decideDirectWrite(
-    options.input.path,
-    options.policy,
-    options.writeMode,
-  );
+  return decideDirectWrite(options.input.path, options.policy);
 }

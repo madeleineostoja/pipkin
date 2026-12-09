@@ -2,23 +2,17 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { gitProjectKey } from "#lib/git";
 import {
-  readSubagentArchive,
-  subagentArchiveDirectory,
-} from "#subagents/archive";
-import {
   parseTranscript,
   recordedProject,
   type Transcript,
 } from "./transcript.ts";
 
-export type SourceKind = "session" | "child";
-export type Candidate = { path: string; kind: SourceKind };
+export type Candidate = { path: string };
 export type Source = {
   candidate: Candidate;
   stamp: string;
   size: number;
   transcript: Transcript;
-  child?: NonNullable<ReturnType<typeof readSubagentArchive>>;
 };
 
 export async function fileStat(path: string) {
@@ -46,7 +40,6 @@ async function* sessionFiles(directory: string) {
 
 export async function* candidates(
   agentDir: string,
-  project: string,
   sessionDir?: string,
   activeFile?: string,
 ): AsyncGenerator<Candidate> {
@@ -62,17 +55,10 @@ export async function* candidates(
   if (activeFile) {
     directories.add(dirname(activeFile));
   }
-  const childDir = subagentArchiveDirectory(agentDir, project);
   for (const directory of directories) {
-    if (directory === childDir) {
-      continue;
-    }
     for await (const path of sessionFiles(directory)) {
-      yield { path, kind: "session" };
+      yield { path };
     }
-  }
-  for await (const path of sessionFiles(childDir)) {
-    yield { path, kind: "child" };
   }
 }
 
@@ -95,18 +81,6 @@ export function sourceLoader(project: string) {
         initial.stamp !== (await fileStat(candidate.path))?.stamp
       ) {
         return undefined;
-      }
-      if (candidate.kind === "child") {
-        const child = readSubagentArchive(
-          transcript.entries,
-          transcript.header.id,
-          project,
-        );
-        if (!child || !transcript.header.parentSession) {
-          onIneligible?.();
-          return undefined;
-        }
-        return { candidate, ...initial, transcript, child };
       }
       const { cwd } = transcript.header;
       let resolved = recordedProject(transcript);

@@ -25,23 +25,13 @@ const namespace = {
 const reference = Type.String({
   minLength: 1,
   maxLength: 720,
-  description:
-    "Opaque reference returned by History search/read, or historyReference from a settled agent.",
+  description: "Opaque reference returned by History search or read.",
 });
 const branch = {
   source: Type.String(),
   branch: Type.String(),
   checkout: Type.String(),
   startedAt: Type.String(),
-  kind: Type.Union([
-    Type.Literal("session"),
-    Type.Literal("Explore"),
-    Type.Literal("Review"),
-  ]),
-  description: Type.Optional(Type.String()),
-  state: Type.Optional(Type.String()),
-  parentSession: Type.Optional(Type.String()),
-  parentRun: Type.Optional(Type.String()),
   selectedBranch: Type.Optional(Type.Literal("unknown")),
 };
 const entry = {
@@ -154,7 +144,7 @@ export function registerHistoryTools(pi: ExtensionAPI, agentDir: string): void {
     name: "history_read",
     label: "history_read",
     description:
-      "Open a matched exchange or a settled agent's archive without executing anything. To read retained output, first open the exchange, then use the specific tool-result reference and a linked output reference shown there.",
+      "Open a matched exchange without executing anything. To read retained output, first open the exchange, then use the specific tool-result reference and a linked output reference shown there.",
     namespace,
     exposure: "deferred",
     annotations: { readOnlyHint: true, openWorldHint: false },

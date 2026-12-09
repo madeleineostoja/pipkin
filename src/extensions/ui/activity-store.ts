@@ -2,7 +2,6 @@ import {
   ACTIVITY_HOST_CAPACITY,
   ACTIVITY_SOURCE_CAPACITY,
   type ActivityEvent,
-  type ActivityIdentity,
   type ActivityRecord,
   type ActivityState,
   validateActivityEvent,
@@ -26,10 +25,6 @@ type Clock = {
 
 const priority = (state: ActivityState): number =>
   state === "running" ? 0 : state === "waiting" ? 1 : 2;
-
-function qualified(identity: ActivityIdentity): string {
-  return `${identity.source}:${identity.id}`;
-}
 
 /** Stores only producer-owned live work. Producers remove settled records. */
 export class ActivityStore {
@@ -108,13 +103,6 @@ export class ActivityStore {
     const key = `${source}:${record.id}`;
     const existing = this.#records.get(key);
     const candidate: StoredActivityRecord = { ...record, source, key };
-    if (
-      candidate.parent &&
-      (qualified(candidate.parent) === key ||
-        this.#wouldCycle(key, candidate.parent))
-    ) {
-      return false;
-    }
     if (!existing) {
       const sourceRecords = [...this.#records.values()].filter(
         (item) => item.source === source,
@@ -135,20 +123,6 @@ export class ActivityStore {
     return true;
   }
 
-  #wouldCycle(key: string, parent: ActivityIdentity): boolean {
-    const visited = new Set<string>([key]);
-    let current: ActivityIdentity | undefined = parent;
-    while (current) {
-      const currentKey = qualified(current);
-      if (visited.has(currentKey)) {
-        return true;
-      }
-      visited.add(currentKey);
-      current = this.#records.get(currentKey)?.parent;
-    }
-    return false;
-  }
-
   #clearSource(source: string): void {
     for (const [key, record] of this.#records) {
       if (record.source === source) {
@@ -159,41 +133,11 @@ export class ActivityStore {
   }
 
   #ordered(): StoredActivityRecord[] {
-    const records = [...this.#records.values()];
-    const byKey = new Map(records.map((record) => [record.key, record]));
-    const children = new Map<string, StoredActivityRecord[]>();
-    const roots: StoredActivityRecord[] = [];
-    for (const record of records) {
-      const parentKey = record.parent ? qualified(record.parent) : undefined;
-      if (parentKey && byKey.has(parentKey)) {
-        const group = children.get(parentKey) ?? [];
-        group.push(record);
-        children.set(parentKey, group);
-      } else {
-        roots.push(record);
-      }
-    }
-    const compare = (left: StoredActivityRecord, right: StoredActivityRecord) =>
-      priority(left.state) - priority(right.state) ||
-      (this.#order.get(left.key) ?? 0) - (this.#order.get(right.key) ?? 0);
-    const subtreePriority = (record: StoredActivityRecord): number =>
-      (children.get(record.key) ?? []).reduce(
-        (best, child) => Math.min(best, subtreePriority(child)),
-        priority(record.state),
-      );
-    roots.sort(
+    return [...this.#records.values()].sort(
       (left, right) =>
-        subtreePriority(left) - subtreePriority(right) || compare(left, right),
+        priority(left.state) - priority(right.state) ||
+        (this.#order.get(left.key) ?? 0) - (this.#order.get(right.key) ?? 0),
     );
-    const result: StoredActivityRecord[] = [];
-    const add = (record: StoredActivityRecord) => {
-      result.push(record);
-      for (const child of (children.get(record.key) ?? []).sort(compare)) {
-        add(child);
-      }
-    };
-    roots.forEach(add);
-    return result;
   }
 
   #syncClock(): void {

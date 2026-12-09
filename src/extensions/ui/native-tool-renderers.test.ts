@@ -182,18 +182,9 @@ describe("native tool presentation", () => {
         },
       ],
       [
-        "agent_start",
-        {
-          type: "Explore",
-          prompt: "private prompt",
-          description: "Inspect approvals",
-        },
-      ],
-      [
         "process_start",
         { command: "private command", description: "Run checks" },
       ],
-      ["agent_steer", { id: "explore-1", message: "private guidance" }],
       ["process_wait", { id: "process-2" }],
     ];
     const result = {
@@ -213,9 +204,7 @@ describe("native tool presentation", () => {
       "read src/read.ts",
       "write src/write.ts",
       "lsp_references src/use.ts",
-      "agent_start Inspect approvals",
       "process_start Run checks",
-      "agent_steer explore-1",
       "process_wait process-2",
     ]) {
       expect(compact).toContain(`… ${identity}`);
@@ -282,7 +271,7 @@ describe("native tool presentation", () => {
     const inputs = [
       ["write", '{"path":"src/a.ts","content":"cut off…'],
       ["lsp_definition", '{"file":"src/use.ts","position":…'],
-      ["agent_start", '{"type":"Review","prompt":"cut off…'],
+      ["process_start", '{"description":"Run checks","command":"cut off…'],
       ["process_start", '{"command":"cut off…'],
       ["read", '{"path":"src/incomplete…'],
       [
@@ -312,7 +301,7 @@ describe("native tool presentation", () => {
     );
     expect(compact).toContain("… write src/a.ts");
     expect(compact).toContain("… lsp_definition src/use.ts");
-    expect(compact).toContain("… agent_start Review");
+    expect(compact).toContain("… process_start Run checks");
     expect(compact).toContain(
       '… process_start\n… read\n… read src/quoted"file.ts\n… bash\n… unknown',
     );
@@ -332,7 +321,7 @@ describe("native tool presentation", () => {
     for (const name of [
       "bash",
       "read",
-      "agent_start",
+      "process_start",
       "web_fetch",
       "unknown",
     ]) {

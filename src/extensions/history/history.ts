@@ -1,7 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { gitProjectKey } from "#lib/git";
-import { subagentArchiveDirectory } from "#subagents/archive";
 import {
   indexBytes,
   openIndex,
@@ -42,13 +41,6 @@ function provenance(source: Source) {
     source: header.id,
     checkout: boundedPreview(header.cwd, 1024).text,
     startedAt: boundedPreview(header.timestamp, 64).text,
-    kind: source.child?.type ?? "session",
-    ...(source.child && {
-      description: boundedPreview(source.child.description, 512).text,
-      state: source.child.state,
-      parentSession: boundedPreview(source.child.parentSessionId, 128).text,
-      parentRun: boundedPreview(source.child.parentRunId, 128).text,
-    }),
     ...(tips.length > 1 ? { selectedBranch: "unknown" as const } : {}),
   };
 }
@@ -107,7 +99,7 @@ export class ProjectHistory {
       seen.add(candidate.path);
       const prior = index.source(candidate.path);
       const stamp = (await fileStat(candidate.path))?.stamp;
-      if (prior && stamp === prior.stamp && prior.kind === candidate.kind) {
+      if (prior && stamp === prior.stamp) {
         return;
       }
       let ineligible = false;
@@ -130,7 +122,6 @@ export class ProjectHistory {
     };
     for await (const candidate of candidates(
       this.location.agentDir,
-      this.project,
       this.location.sessionDir,
       this.location.activeFile,
     )) {
@@ -231,23 +222,17 @@ export class ProjectHistory {
       if (!source || source.transcript.header.id !== pointer.source) {
         return undefined;
       }
-      const tip =
-        pointer.tip ??
-        (source.transcript.tips.length === 1
-          ? source.transcript.tips[0]
-          : undefined);
-      if (!tip || !source.transcript.tips.includes(tip)) {
+      const tip = pointer.tip;
+      if (!source.transcript.tips.includes(tip)) {
         return undefined;
       }
       const path = branchPath(source.transcript, tip);
       const entries = branchEvidence(path);
-      const anchor = pointer.entry
-        ? entries.findIndex(
-            (entry) =>
-              entry.id === pointer.entry &&
-              evidenceDigest(entry) === pointer.digest,
-          )
-        : entries.length - 1;
+      const anchor = entries.findIndex(
+        (entry) =>
+          entry.id === pointer.entry &&
+          evidenceDigest(entry) === pointer.digest,
+      );
       if (anchor < 0) {
         return undefined;
       }
@@ -281,10 +266,8 @@ export class ProjectHistory {
   async status() {
     const { agentDir } = this.location;
     const captures = join(agentDir, "pipkin", "outputs");
-    const archive = subagentArchiveDirectory(agentDir, this.project);
-    const [indexedBytes, archiveBytes, captureDirectories] = await Promise.all([
+    const [indexedBytes, captureDirectories] = await Promise.all([
       indexBytes(this.directory),
-      bytesIn(archive),
       readdir(captures, { withFileTypes: true }).catch(() => []),
     ]);
     let captureBytes = 0;
@@ -295,7 +278,6 @@ export class ProjectHistory {
     }
     return {
       indexedBytes,
-      archiveBytes,
       captureBytes,
     };
   }

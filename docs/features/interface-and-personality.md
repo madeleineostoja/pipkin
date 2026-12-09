@@ -13,7 +13,7 @@ The footer presents a width-aware subset of:
 - context-window usage; and
 - ordered extension status such as Readonly mode, Sandbox mode, or pending Papercuts.
 
-Metrics use recorded usage on the active branch, including assistant responses, tool/model calls, compaction and branch summaries, and standalone usage such as cache warming and [settled subagents](agents.md#agents). Pi's top-level tool usage already includes nested calls; UI counts it once, never reconstructing usage from renderer details or child-call metadata. Recorded total costs are authoritative, including prompt-cache charges and zero-cost responses; UI does not estimate prices from the selected model. Model-attributed subscription-auth usage is excluded from cost, while unattributed tool/summary costs remain included. Cost disappears when the branch contains only subscription usage (or before first usage with a physical subscription model selected).
+Metrics use recorded usage on the active branch, including assistant responses, tool/model calls, compaction and branch summaries, and standalone usage such as cache warming. Pi's top-level tool usage already includes nested calls; UI counts it once, never reconstructing usage from renderer details or child-call metadata. Recorded total costs are authoritative, including prompt-cache charges and zero-cost responses; UI does not estimate prices from the selected model. Model-attributed subscription-auth usage is excluded from cost, while unattributed tool/summary costs remain included. Cost disappears when the branch contains only subscription usage (or before first usage with a physical subscription model selected).
 
 Cache hit rate appears after cache activity exists. It is the token-weighted branch average: cache-read tokens divided by input plus cache-read plus cache-write tokens across those recorded usage categories, not an average of per-request percentages. Reasoning tokens are already included in output and are not added again. Context usage comes from Pi's runtime, which uses the latest physical response's limits under virtual selection; an unknown window stays unknown. The virtual selector itself is not treated as a physical model with prices or known limits.
 
@@ -21,13 +21,11 @@ The Catppuccin semantic colors and custom footer field placement remain Pipkin-o
 
 A long Git branch yields to the complete model/cost/cache/context segment before the optional context-window detail is removed. Sandbox, Readonly, and Papercuts publish source-owned `normal`, `warning`, or `error` statuses. Papercuts keeps its open-finding footer count and `/papercuts` browser; its [typed tools](workflow-tools.md#papercuts) do not turn that status into an authorized work queue. Sandbox becomes warning-yellow and shows its active-runtime denial count after a confirmed direct-tool or kernel Bash write denial.
 
-UI also owns the generic bounded Activity view. Processes and Subagents publish source-qualified queued, running, or waiting work but keep ownership of their records, lifecycle, inspectors, cleanup, and terminal delivery; they remove settled work immediately. The full-width pending-work box has no history. Activity excludes prompts, cwd, raw output, hidden runtime objects, and provider payloads.
-
-Collapsed Subagent rows retain their role, description, elapsed time, pending-guidance count, and active nested-exploration count. Expansion reveals nested agents beneath their parent and one compact metrics line (`Context 82k/200k · Usage 140k · $0.12`). Context is current occupancy; usage and estimated API cost are cumulative session values from that agent's snapshot, not a pane-computed sum of parent and child usage. Unknown values are omitted.
+UI also owns the bounded Activity view. Processes publishes queued, running, or waiting work; it owns the records, cleanup, and terminal delivery and removes settled work immediately. The full-width pending-work box has no history. Activity excludes prompts, cwd, raw output, and provider payloads.
 
 Process descriptions and elapsed time remain visible when collapsed. Expansion adds one bounded command line, with terminal controls removed and whitespace collapsed. Commands are not redacted and may contain sensitive arguments; expansion is a presentation choice, not a privacy boundary. Full commands and output remain available through Process inspection.
 
-Activity starts collapsed (unless native tools are already expanded), showing up to four activity rows without preview/detail lines. Click the panel in fullscreen mode to expand or collapse Activity alone. Pi's expand-all action (`Ctrl+O` by default, including remapped bindings) also controls Activity; regular mode uses this keyboard path because the terminal owns mouse input. Expansion reveals details with a body budget sized to keep the panel around half the terminal height. Headers take priority over optional metrics, then detail lines; detail lines are truncated rather than wrapped. An overflow indicator reports omitted visible activities in either view; intentionally hidden nested agents do not count toward collapsed overflow. The local choice survives activity updates and empty periods for the current session, until changed by a click or native expand-all.
+Activity starts collapsed (unless native tools are already expanded), showing up to four activity rows without preview/detail lines. Click the panel in fullscreen mode to expand or collapse Activity alone. Pi's expand-all action (`Ctrl+O` by default, including remapped bindings) also controls Activity; regular mode uses this keyboard path because the terminal owns mouse input. Expansion reveals details with a body budget sized to keep the panel around half the terminal height. Activity rows take priority over command previews, which are truncated rather than wrapped. An overflow indicator reports omitted activity rows in either view. The local choice survives activity updates and empty periods for the current session, until changed by a click or native expand-all.
 
 UI does not replace Pi's editor, working indicator, selectors, or custom-message presentation.
 
@@ -51,8 +49,8 @@ Selected nested calls add one identity in default grey, bounded to 120 character
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `read`, `edit`, `write`                                                                 | Target path                                                                 |
 | LSP operations                                                                          | Source file, when supplied                                                  |
-| `agent_start`, `process_start`                                                          | Description; agent type when its description is unavailable                 |
-| Agent/process inspect, wait, stop; `agent_steer`                                        | Owned task ID                                                               |
+| `process_start`                                                                         | Description                                                                 |
+| `process_inspect`, `process_wait`, `process_stop`                                       | Owned process ID                                                            |
 | `web_fetch`, `headless_browser_navigate`, `headless_browser_open_tab`                   | HTTP(S) origin and path, omitting credentials, query strings, and fragments |
 | Headless Browser operations with a direct snapshot-ref target                           | Snapshot ref, never form values or semantic locator text                    |
 | `headless_browser_switch_tab`, `headless_browser_close_tab`; `headless_browser_history` | Tab ID; history action                                                      |
@@ -71,7 +69,7 @@ Personality gives an unnamed session a short title from up to three early non-em
 
 Personality never replaces a manually assigned or existing ordinary-session name. If the utility model cannot run, it derives a local fallback from the initial prompt. Titles use the first non-empty generated line, remove labels and surrounding quotes, and collapse whitespace. Personality asks for concise, complete natural phrases but preserves the canonical generated title rather than imposing a storage-length limit; width-constrained Pi surfaces remain responsible for display fitting. When an automatic title is applied in the TUI, Personality quietly announces it with a small mascot notification.
 
-See [Configuration](../configuration.md#model-presets) for model routing.
+See [Configuration](../configuration.md#model-preset) for model routing.
 
 ## Fresh-session welcome
 

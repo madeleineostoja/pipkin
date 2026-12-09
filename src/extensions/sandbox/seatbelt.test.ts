@@ -44,19 +44,16 @@ describe("Sandbox Seatbelt profile", () => {
     expect(SANDBOX_PROFILE).not.toContain("(allow ipc-posix-shm)\n");
   });
 
-  it("allows PostgreSQL IPC only in workspace-write mode", () => {
+  it("allows PostgreSQL IPC", () => {
     expect(sandboxProfile(policy)).toContain(
       String.raw`(ipc-posix-name-regex #"^/PostgreSQL\.[0-9]+$")`,
     );
     expect(sandboxProfile(policy)).toMatch(
       /^\(allow ipc-sysv-shm ipc-sysv-sem\)$/m,
     );
-    expect(
-      sandboxProfile(policy, undefined, "repository-read-only"),
-    ).not.toMatch(/ipc-sysv-(shm|sem)|PostgreSQL/);
   });
 
-  it("limits Chromium Mach registration and lookup to browser rendezvous in workspace-write mode", () => {
+  it("limits Chromium Mach registration and lookup to browser rendezvous", () => {
     const rule = sandboxProfile(policy).match(
       /^\(allow mach-register mach-lookup\n  \(global-name-regex #"(.+)"\)\)$/m,
     );
@@ -78,9 +75,6 @@ describe("Sandbox Seatbelt profile", () => {
     expect(
       "org.chromium.Chromium.MachPortRendezvousServer.1234.extra",
     ).not.toMatch(service);
-    expect(
-      sandboxProfile(policy, undefined, "repository-read-only"),
-    ).not.toMatch(/mach-register|MachPortRendezvousServer/);
   });
 
   it("generates parameterized recursive and exact creation authority", () => {
@@ -102,59 +96,7 @@ describe("Sandbox Seatbelt profile", () => {
     );
   });
 
-  it("keeps repository-root literal and descendant denies after every write allow", () => {
-    const linked: SandboxPolicy = {
-      ...policy,
-      git: {
-        worktreeRoot: "/tmp/worktree",
-        worktreeGitDir: "/tmp/git/worktrees/child",
-        commonGitDir: "/tmp/git",
-      },
-      workspaceRoot: "/tmp/worktree",
-      writableRoots: ["/tmp", "/home/user/cache/store"],
-      creationRoots: [],
-    };
-    const profile = sandboxProfile(
-      linked,
-      "PIPKIN_ABC123",
-      "repository-read-only",
-    );
-    const tail = profile.indexOf(
-      '(deny file-write* (with message "PIPKIN_ABC123")',
-    );
-    expect(tail).toBeGreaterThan(profile.indexOf("(allow file-write*"));
-    expect(profile.slice(tail)).not.toContain("(allow file-write*");
-    for (const [index, root] of [
-      "/tmp/worktree",
-      "/tmp/git/worktrees/child",
-      "/tmp/git",
-    ].entries()) {
-      expect(profile).toContain(`(literal (param "protected${index}"))`);
-      expect(profile).toContain(`(subpath (param "protected${index}"))`);
-      expect(profile).not.toContain(root);
-    }
-    expect(
-      sandboxArguments({
-        policy: linked,
-        shell: { shell: "/bin/bash", args: ["-s"] },
-        marker: "PIPKIN_ABC123",
-        writeMode: "repository-read-only",
-      }),
-    ).toEqual(
-      expect.arrayContaining([
-        "-D",
-        "root0=/temporary",
-        "-D",
-        "protected0=/tmp/worktree",
-        "-D",
-        "protected1=/tmp/git/worktrees/child",
-        "-D",
-        "protected2=/tmp/git",
-      ]),
-    );
-  });
-
-  it("keeps Git writable in workspace-write mode while locking global configuration", () => {
+  it("keeps Git writable while locking global configuration", () => {
     const workspaceWrite: SandboxPolicy = {
       ...policy,
       git: {
@@ -167,146 +109,12 @@ describe("Sandbox Seatbelt profile", () => {
     const arguments_ = sandboxArguments({
       policy: workspaceWrite,
       shell: { shell: "/bin/bash", args: ["-s"] },
-      writeMode: "workspace-write",
     });
     expect(arguments_).toEqual(
       expect.arrayContaining(["-D", "locked0=/home/user/.pi/agent"]),
     );
     expect(arguments_).not.toContain("locked0=/workspace/.git");
-    expect(
-      sandboxProfile(workspaceWrite, undefined, "workspace-write"),
-    ).not.toContain('(param "locked1")');
-  });
-
-  it("permits a configured repository descendant but locks global configuration", () => {
-    const configured: SandboxPolicy = {
-      ...policy,
-      configuredWritableRoots: ["/workspace/generated"],
-      configurationRoots: ["/home/user/.pi/agent"],
-      writableRoots: ["/workspace", "/workspace/generated", "/temporary"],
-    };
-    const arguments_ = sandboxArguments({
-      policy: configured,
-      shell: { shell: "/bin/bash", args: ["-s"] },
-      writeMode: "repository-read-only",
-    });
-    expect(arguments_).toEqual(
-      expect.arrayContaining([
-        "-D",
-        "root2=/workspace/generated",
-        "-D",
-        "exception0=/workspace/generated",
-        "-D",
-        "locked0=/home/user/.pi/agent",
-      ]),
-    );
-    expect(
-      sandboxProfile(configured, undefined, "repository-read-only"),
-    ).toContain('(subpath (param "locked0"))');
-  });
-
-  it("keeps safe runtime-root creation and disposable dependency authority", () => {
-    const readOnly: SandboxPolicy = {
-      ...policy,
-      workspaceRoot: "/tmp/checkout",
-      runtimeRoots: ["/home/user/missing-cache/store"],
-      dependencyRoots: [
-        "/tmp/checkout/node_modules",
-        "/package-workspace/node_modules",
-      ],
-      writableRoots: [
-        "/tmp/checkout",
-        "/temporary",
-        "/home/user/missing-cache/store",
-        "/tmp/checkout/node_modules",
-        "/package-workspace/node_modules",
-      ],
-      creationRoots: ["/home/user/missing-cache"],
-    };
-    const profile = sandboxProfile(
-      readOnly,
-      "PIPKIN_ABC123",
-      "repository-read-only",
-    );
-    const arguments_ = sandboxArguments({
-      policy: readOnly,
-      shell: { shell: "/bin/bash", args: ["-s"] },
-      marker: "PIPKIN_ABC123",
-      writeMode: "repository-read-only",
-    });
-
-    expect(arguments_).toEqual(
-      expect.arrayContaining([
-        "-D",
-        "root0=/temporary",
-        "-D",
-        "root1=/home/user/missing-cache/store",
-        "-D",
-        "root2=/tmp/checkout/node_modules",
-        "-D",
-        "root3=/package-workspace/node_modules",
-        "-D",
-        "create0=/home/user/missing-cache",
-        "-D",
-        "exception0=/tmp/checkout/node_modules",
-      ]),
-    );
-    expect(profile).toContain('(literal (param "create0"))');
-    expect(profile).toContain("(require-not\n      (require-any");
-    expect(profile).toContain('(subpath (param "exception0"))');
-  });
-
-  it("drops repository-contained runtime roots without dropping dependency exceptions", () => {
-    const contained: SandboxPolicy = {
-      ...policy,
-      workspaceRoot: "/workspace",
-      runtimeRoots: ["/workspace/cache"],
-      dependencyRoots: ["/workspace/node_modules"],
-      writableRoots: [
-        "/workspace",
-        "/temporary",
-        "/workspace/cache",
-        "/workspace/node_modules",
-      ],
-      creationRoots: [],
-    };
-    const arguments_ = sandboxArguments({
-      policy: contained,
-      shell: { shell: "/bin/bash", args: ["-s"] },
-      writeMode: "repository-read-only",
-    });
-
-    expect(arguments_).not.toContain("root1=/workspace/cache");
-    expect(arguments_).toContain("root1=/workspace/node_modules");
-    expect(arguments_).not.toContain("/_tmp_42_probe");
-    expect(arguments_).not.toContain("/workspace/../_tmp_42_probe");
-  });
-
-  it("binds arbitrary protected paths without interpolating them into the profile", () => {
-    const protectedPath = '/tmp/a"back\\slash\n(comment)';
-    const unsafe: SandboxPolicy = {
-      ...policy,
-      workspaceRoot: protectedPath,
-      writableRoots: [protectedPath, "/temporary"],
-    };
-    const profile = sandboxProfile(
-      unsafe,
-      "PIPKIN_ABC123",
-      "repository-read-only",
-    );
-    const arguments_ = sandboxArguments({
-      policy: unsafe,
-      shell: { shell: "/bin/bash", args: ["-s"] },
-      marker: "PIPKIN_ABC123",
-      writeMode: "repository-read-only",
-    });
-
-    expect(profile).toContain('(literal (param "protected0"))');
-    expect(profile).toContain('(subpath (param "protected0"))');
-    expect(profile).not.toContain(protectedPath);
-    expect(arguments_).toEqual(
-      expect.arrayContaining(["-D", `protected0=${protectedPath}`]),
-    );
+    expect(sandboxProfile(workspaceWrite)).not.toContain('(param "locked1")');
   });
 
   it("uses stable, separate parameter arguments and stdin shell launch", () => {

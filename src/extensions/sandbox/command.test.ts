@@ -57,14 +57,12 @@ function commandFixture(supportedMac: boolean) {
 function panelFixture(options: {
   supportedMac: boolean;
   unavailable?: boolean;
-  writeMode?: "workspace-write" | "repository-read-only";
 }) {
   initTheme("dark");
   const state = createSandboxSessionState();
   state.reset(
     options.unavailable ? undefined : policy,
     "initialization failed",
-    options.writeMode,
   );
   const denials = createSandboxDenialRecorder();
   const done = vi.fn();
@@ -157,50 +155,6 @@ describe("Sandbox command", () => {
     expect(directDetail).toContain("Resolved: /outside.ts");
     expect(directDetail).toContain("Reason: outside workspace");
     expect(directDetail).not.toContain("{");
-    fixture.panel.dispose();
-  });
-
-  it("shows effective repository-read-only authority in policy details", () => {
-    const fixture = panelFixture({
-      supportedMac: true,
-      writeMode: "repository-read-only",
-    });
-    fixture.state.reset(
-      {
-        ...policy,
-        git: {
-          worktreeRoot: "/workspace",
-          worktreeGitDir: "/workspace/.git",
-          commonGitDir: "/git-common",
-        },
-        dependencyRoots: [
-          "/workspace/node_modules",
-          "/package-workspace/node_modules",
-        ],
-        writableRoots: [
-          "/workspace",
-          "/workspace/.git",
-          "/git-common",
-          "/workspace/node_modules",
-          "/package-workspace/node_modules",
-          "/temporary",
-          "/cache",
-        ],
-      },
-      undefined,
-      "repository-read-only",
-    );
-
-    moveDown(fixture.panel, 2);
-    select(fixture.panel);
-    const policyDetail = fixture.panel.render(120).join("\n");
-    expect(policyDetail).toContain("Mode: on (repository-read-only child)");
-    expect(policyDetail).toContain(
-      "Direct write/edit scope: /temporary (repository mutation denied)",
-    );
-    expect(policyDetail).toContain(
-      "Bash writable roots: /temporary, /cache, /workspace/node_modules, /package-workspace/node_modules",
-    );
     fixture.panel.dispose();
   });
 

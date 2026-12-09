@@ -7,7 +7,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { formatDuration, formatProgress } from "#lib/ui/metrics";
+import { formatDuration } from "#lib/ui/metrics";
 import type { ActivityState } from "./activity.js";
 import { ActivityStore, type StoredActivityRecord } from "./activity-store.js";
 
@@ -70,7 +70,7 @@ class ActivityWidget implements Component {
       ? Math.max(1, Math.floor(this.tui.terminal.rows / 2) - 4)
       : ACTIVITY_BODY_LINE_LIMIT;
     const records = this.store.records;
-    if (!records.some((record) => expanded || !record.expandedOnly)) {
+    if (records.length === 0) {
       return [];
     }
     // Pi embeds its working status in the editor border, so leave a row between it and the panel.
@@ -203,22 +203,14 @@ export function renderActivity(
   }: { lineLimit?: number; expanded?: boolean } = {},
 ): string[] {
   const contentWidth = Math.max(1, width);
-  const visible = records.filter((record) => expanded || !record.expandedOnly);
-  const shown = visible.slice(0, lineLimit);
+  const shown = records.slice(0, lineLimit);
   if (shown.length === 0) {
     return [];
   }
-  // Reserve headers before allocating metrics, then previews, across the whole pane.
+  // Reserve room for all visible work before adding command previews.
   let remaining = lineLimit - shown.length;
-  const metrics = new Set<string>();
   const details = new Set<string>();
   if (expanded) {
-    for (const record of shown) {
-      if (record.expandedMetric && remaining > 0) {
-        metrics.add(record.key);
-        remaining -= 1;
-      }
-    }
     for (const record of shown) {
       if (record.detail && remaining > 0) {
         details.add(record.key);
@@ -238,28 +230,14 @@ export function renderActivity(
     ),
   );
   for (const record of shown) {
-    const depth = depthFor(record, shown);
     lines.push(
-      recordLine(
-        record,
-        depth,
-        contentWidth,
-        theme,
-        now,
-        labelWidth,
-        rightWidth,
-      ),
+      recordLine(record, contentWidth, theme, now, labelWidth, rightWidth),
     );
-    if (metrics.has(record.key)) {
-      lines.push(
-        detailLine(record.expandedMetric!, depth, contentWidth, theme),
-      );
-    }
     if (details.has(record.key)) {
-      lines.push(detailLine(record.detail!, depth, contentWidth, theme));
+      lines.push(detailLine(record.detail!, contentWidth, theme));
     }
   }
-  const overflow = visible.length - shown.length;
+  const overflow = records.length - shown.length;
   if (overflow > 0) {
     lines.push(
       theme.fg(
@@ -271,36 +249,8 @@ export function renderActivity(
   return lines;
 }
 
-function depthFor(
-  record: StoredActivityRecord,
-  records: readonly StoredActivityRecord[],
-): number {
-  const byKey = new Map(records.map((item) => [item.key, item]));
-  let depth = 0;
-  let parent = record.parent
-    ? byKey.get(`${record.parent.source}:${record.parent.id}`)
-    : undefined;
-  while (parent && depth < 3) {
-    depth += 1;
-    parent = parent.parent
-      ? byKey.get(`${parent.parent.source}:${parent.parent.id}`)
-      : undefined;
-  }
-  return depth;
-}
-
-function detailLine(
-  detail: string,
-  depth: number,
-  width: number,
-  theme: Theme,
-): string {
-  const prefix = truncateToWidth(
-    "  ".repeat(Math.min(depth + 1, 3)),
-    width,
-    "",
-    false,
-  );
+function detailLine(detail: string, width: number, theme: Theme): string {
+  const prefix = truncateToWidth("  ", width, "", false);
   const plain = `${prefix}${truncateToWidth(
     detail,
     Math.max(0, width - visibleWidth(prefix)),
@@ -312,16 +262,14 @@ function detailLine(
 
 function recordLine(
   record: StoredActivityRecord,
-  depth: number,
   width: number,
   theme: Theme,
   now: number,
   labelWidth: number,
   rightWidth: number,
 ): string {
-  const indentation = depth ? `${"  ".repeat(depth - 1)}└ ` : "";
   const glyph = glyphFor(record.state);
-  const prefix = `${indentation}${glyph} `;
+  const prefix = `${glyph} `;
   if (visibleWidth(prefix) >= width) {
     return theme.fg("accent", truncateToWidth(prefix, width, "", false));
   }
@@ -340,7 +288,7 @@ function recordLine(
     right && primary
       ? `${" ".repeat(rightWidth - visibleWidth(right))}${right}`
       : "";
-  return styleRecordLine(indentation, glyph, primary, shownRight, theme);
+  return styleRecordLine(glyph, primary, shownRight, theme);
 }
 
 function rightFields(
@@ -348,28 +296,14 @@ function rightFields(
   now: number,
   width: number,
 ): string {
-  const values: string[] = [];
-  if (record.progress) {
-    values.push(
-      formatProgress(record.progress.completed, record.progress.total),
-    );
-  }
-  if (record.startedAt !== undefined) {
-    values.push(formatDuration(now - record.startedAt));
-  }
-  const timing = values.join(" · ");
-  if (visibleWidth(timing) >= width) {
-    return truncateToWidth(timing, width, "…", false);
-  }
-  // Keep progress and duration intact; optional indicators yield to the task title.
-  const metricWidth = Math.max(
-    0,
-    width - visibleWidth(timing) - (timing ? 3 : 0),
-  );
-  const metric = record.metric
-    ? truncateToWidth(record.metric, metricWidth, "…", false)
-    : "";
-  return [metric, timing].filter(Boolean).join(" · ");
+  return record.startedAt === undefined
+    ? ""
+    : truncateToWidth(
+        formatDuration(now - record.startedAt),
+        width,
+        "…",
+        false,
+      );
 }
 
 function primaryFields(
@@ -400,7 +334,6 @@ function primaryFields(
 }
 
 function styleRecordLine(
-  indentation: string,
   glyph: string,
   primary: string,
   right: string,
@@ -411,7 +344,7 @@ function styleRecordLine(
     labelEnd < 0
       ? primary
       : `${theme.fg("toolTitle", primary.slice(0, labelEnd))}${theme.fg("muted", " · ")}${primary.slice(labelEnd + 3)}`;
-  return `${theme.fg("accent", indentation)}${theme.fg("accent", glyph)} ${styledPrimary}${right ? ` ${theme.fg("muted", right)}` : ""}`;
+  return `${theme.fg("accent", glyph)} ${styledPrimary}${right ? ` ${theme.fg("muted", right)}` : ""}`;
 }
 
 function glyphFor(state: ActivityState): string {

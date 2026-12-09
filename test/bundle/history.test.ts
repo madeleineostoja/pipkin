@@ -1,6 +1,5 @@
 import {
   createCodemodeExtension,
-  createEventBus,
   getAgentDir,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
@@ -8,16 +7,11 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createGitWorktrees } from "#test/git-worktrees";
-import {
-  createManagedSessionHarness,
-  managedSessionContext,
-} from "#test/managed-session";
+import { createManagedSessionHarness } from "#test/managed-session";
 import context from "../../src/extensions/context/index.ts";
 import history from "../../src/extensions/history/index.ts";
 import processes from "../../src/extensions/processes/index.ts";
 import sandbox from "../../src/extensions/sandbox/index.ts";
-import { SubagentRuntime } from "../../src/extensions/subagents/runtime.ts";
-import { bindSandboxHost } from "../../src/extensions/sandbox/runtime.ts";
 
 const factories = () => [
   sandbox,
@@ -27,7 +21,7 @@ const factories = () => [
   createCodemodeExtension({ mode: "on" }),
 ];
 
-it("finds a disposed review from a sibling worktree and only opens its authentic captured evidence", async () => {
+it("finds a saved session from a sibling worktree and only opens its authentic captured evidence", async () => {
   const fixture = createGitWorktrees();
   const { first, second } = fixture;
   const sourceHarness = await createManagedSessionHarness(
@@ -43,8 +37,6 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
     ],
     { extensionFactories: factories() },
   );
-  const parentBus = createEventBus();
-  const parentSandbox = bindSandboxHost(parentBus, () => false);
   const runtimeParent = SessionManager.create(
     first,
     join(getAgentDir(), "sessions", "history-fixture"),
@@ -54,7 +46,6 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
     sessionManager: runtimeParent,
     tools: ["bash"],
   });
-  let stop: (() => Promise<void>) | undefined;
   try {
     const bindOptions = { mode: "print" as const, shutdownHandler: () => {} };
     await parent.bindExtensions(bindOptions);
@@ -71,7 +62,7 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
     const foreign = body.match(/out:v1:[a-f0-9]+:[a-f0-9-]+/)?.[0];
     expect(foreign).toBeDefined();
 
-    const worker = await createManagedSessionHarness(
+    const source = await createManagedSessionHarness(
       [
         fauxAssistantMessage(
           fauxToolCall(
@@ -85,7 +76,6 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
             "codemode",
             {
               code: `
-        if ("history_search" in tools || "history_read" in tools) throw new Error("worker History tool leaked");
         const started = await tools.process_start({command:"printf nested-process-proof",description:"history test"});
         const done = await tools.process_wait({id:started.process.id});
         if (!done.ok) throw new Error("process failed: " + JSON.stringify(done));
@@ -100,50 +90,33 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
       ],
       { extensionFactories: factories() },
     );
-    const runtime = new SubagentRuntime(
-      {
-        events: parentBus,
-        getActiveTools: () => [
-          "bash",
-          "codemode",
-          "history_search",
-          "history_read",
-          "process_start",
-          "process_wait",
-        ],
-        appendUsage: () => {},
-      } as never,
-      { createSession: worker.createSession },
-    );
-    stop = async () => {
-      await runtime.dispose();
-    };
-    const review = await runtime.runPublicAgent({
-      type: "Review",
-      prompt: "Check the review proof.",
+    const { session: investigation } = await source.createSession({
       cwd: first,
-      ctx: {
-        ...managedSessionContext(worker),
-        cwd: first,
-        sessionManager: runtimeParent,
-      } as never,
+      sessionManager: SessionManager.create(
+        first,
+        join(getAgentDir(), "sessions", "history-fixture"),
+      ),
+      tools: ["bash", "codemode", "process_start", "process_wait"],
     });
-    expect(review).toMatchObject({
-      status: "completed",
-      cleanupComplete: true,
-      historyReference: expect.any(String),
-    });
-    expect(worker.sessions[0]?.messages).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          role: "toolResult",
-          toolCallId: "quoted-reference",
-          isError: false,
-        }),
-      ]),
-    );
-    await runtime.dispose();
-    stop = undefined;
+    try {
+      await investigation.bindExtensions(bindOptions);
+      await investigation.prompt("Check the review proof.");
+      expect(investigation.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: "toolResult",
+            toolCallId: "quoted-reference",
+            isError: false,
+          }),
+        ]),
+      );
+    } finally {
+      await investigation.extensionRunner.emit({
+        type: "session_shutdown",
+        reason: "quit",
+      });
+      investigation.dispose();
+    }
     await parent.extensionRunner.emit({
       type: "session_shutdown",
       reason: "quit",
@@ -193,9 +166,9 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
             {
               code: `
         const search = await tools.history_search({query:"investigation complete"});
-        const hit = search.results.find(item => item.kind === "Review");
-        if (!hit || hit.parentSession !== ${JSON.stringify(runtimeParent.getSessionId())}) throw new Error("archived Review not found: " + JSON.stringify(search));
-        const archive = await tools.history_read({reference:${JSON.stringify(review.historyReference)},selection:{type:"exchange",radius:3}});
+        const hit = search.results.find(item => item.role === "assistant");
+        if (!hit) throw new Error("saved investigation not found: " + JSON.stringify(search));
+        const archive = await tools.history_read({reference:hit.reference,selection:{type:"exchange",radius:3}});
         const entry = archive.exchange.find(item => item.outputReferences.some(ref => ref !== ${JSON.stringify(foreign)}));
         if (!entry) throw new Error("capture link missing: " + JSON.stringify(archive));
         const output = await tools.history_read({reference:entry.reference,selection:{type:"output",outputReference:entry.outputReferences[0]}});
@@ -212,13 +185,15 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
           [before.getSessionId(), false],
           [omitted.getSessionId(), false],
         ])}) {
-          const fork = await tools.history_read({reference:source});
-          const result = fork.exchange.at(-1);
-          if (!result.outputReferences.includes(${JSON.stringify(foreign)})) throw new Error("fork fixture missing link");
+          const links = await tools.history_search({query: available ? "foreign evidence" : "quoted result", limit:12});
+          const result = links.results.find(item => item.source === source && item.role === "toolResult");
+          if (!result) throw new Error("missing fork evidence: " + JSON.stringify(links));
+          const fork = await tools.history_read({reference:result.reference,selection:{type:"exchange",radius:0}});
+          if (!fork.exchange[0]?.outputReferences.includes(${JSON.stringify(foreign)})) throw new Error("fork fixture missing link");
           const read = await tools.history_read({reference:result.reference,selection:{type:"output",outputReference:${JSON.stringify(foreign)}}});
           if (read.ok !== available) throw new Error("unexpected fork capture availability: " + JSON.stringify(read));
         }
-        text("read archived evidence without a worker");
+        text("read historical evidence from a sibling worktree");
       `,
             },
             { id: "historical-evidence" },
@@ -245,14 +220,13 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
               {
                 type: "text",
                 text: expect.stringContaining(
-                  "read archived evidence without a worker",
+                  "read historical evidence from a sibling worktree",
                 ),
               },
             ]),
           }),
         ]),
       );
-      expect(worker.sessions).toHaveLength(1);
     } finally {
       await session.extensionRunner.emit({
         type: "session_shutdown",
@@ -261,9 +235,7 @@ it("finds a disposed review from a sibling worktree and only opens its authentic
       session.dispose();
     }
   } finally {
-    await stop?.();
     parent.dispose();
-    parentSandbox.dispose();
     fixture.cleanup();
   }
 });

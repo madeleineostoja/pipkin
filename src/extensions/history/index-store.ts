@@ -50,11 +50,23 @@ export async function resetIndex(directory: string) {
 export function openIndex(directory: string) {
   const db = new DatabaseSync(join(directory, indexFiles[0]!));
   try {
+    db.exec("PRAGMA busy_timeout = 1000; PRAGMA journal_mode = WAL;");
+    const version = db.prepare("PRAGMA user_version").get()?.user_version;
+    // The index is derived. Rebuild the old schema rather than retaining child sources.
     db.exec(`
-      PRAGMA busy_timeout = 1000;
-      PRAGMA journal_mode = WAL;
+      BEGIN IMMEDIATE;
+      ${
+        version === 0
+          ? `
+        DROP TABLE IF EXISTS entries;
+        DROP TABLE IF EXISTS evidence;
+        DROP TABLE IF EXISTS sources;
+      `
+          : ""
+      }
+      PRAGMA user_version = 1;
       CREATE TABLE IF NOT EXISTS sources (
-        path TEXT PRIMARY KEY, kind TEXT NOT NULL, stamp TEXT NOT NULL, session TEXT
+        path TEXT PRIMARY KEY, stamp TEXT NOT NULL, session TEXT
       );
       CREATE INDEX IF NOT EXISTS sources_by_session ON sources(session);
       CREATE TABLE IF NOT EXISTS entries (
@@ -69,6 +81,7 @@ export function openIndex(directory: string) {
       CREATE TRIGGER IF NOT EXISTS entries_delete AFTER DELETE ON entries BEGIN
         INSERT INTO evidence(evidence, rowid, body) VALUES ('delete', old.id, old.body);
       END;
+      COMMIT;
     `);
     return new HistoryIndex(db);
   } catch (error) {
@@ -117,17 +130,15 @@ export class HistoryIndex {
 
   replace(source: Source) {
     const {
-      candidate: { path, kind },
+      candidate: { path },
       stamp,
       transcript,
     } = source;
     this.transaction(() => {
       this.removeRows(path);
       this.db
-        .prepare(
-          "INSERT INTO sources(path, kind, stamp, session) VALUES (?, ?, ?, ?)",
-        )
-        .run(path, kind, stamp, transcript.header.id);
+        .prepare("INSERT INTO sources(path, stamp, session) VALUES (?, ?, ?)")
+        .run(path, stamp, transcript.header.id);
       const append = this.db.prepare(
         "INSERT INTO entries(path, tip, entry, digest, body) VALUES (?, ?, ?, ?, ?)",
       );
@@ -156,9 +167,9 @@ export class HistoryIndex {
       this.removeRows(candidate.path);
       this.db
         .prepare(
-          "INSERT INTO sources(path, kind, stamp, session) VALUES (?, ?, ?, NULL)",
+          "INSERT INTO sources(path, stamp, session) VALUES (?, ?, NULL)",
         )
-        .run(candidate.path, candidate.kind, stamp);
+        .run(candidate.path, stamp);
     });
   }
 

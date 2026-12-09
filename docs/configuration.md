@@ -10,14 +10,12 @@ Create `<getAgentDir()>/pipkin/config.json`. With Pi's default agent directory, 
 {
   "nickname": "Mads",
   "models": {
-    "utility": { "model": "provider/fast-model", "thinking": "minimal" },
-    "low": { "model": "provider/low-cost-model", "thinking": "low" },
-    "high": { "model": "provider/reasoning-model", "thinking": "high" }
+    "utility": { "model": "provider/fast-model", "thinking": "minimal" }
   }
 }
 ```
 
-Only `models` is required for the complete model-powered feature set. `nickname` and `sandbox` are optional. Pipkin rejects unknown top-level keys.
+Set `models.utility` to enable model-based session naming. `nickname` and `sandbox` are optional. Pipkin rejects unknown top-level keys.
 
 Configuration is snapshotted at each consuming feature's documented lifecycle boundary. Run Pi's `/reload` after changing it.
 
@@ -37,14 +35,13 @@ Keep the native built-in extensions enabled and the native declaration budget. P
 | Direct tool                        | Initial decision it supports                            |
 | ---------------------------------- | ------------------------------------------------------- |
 | `bash`                             | Run a command and wait for its result                   |
-| `agent_start`                      | Delegate discovery or independent artifact review       |
 | `process_start`                    | Overlap managed execution with independent work         |
 | `read_output`                      | Recover evidence without rerunning execution            |
 | `papercut_record`                  | Recognize qualifying incidental friction and its policy |
 | `lsp_definition`, `lsp_references` | Prefer semantic navigation and impact analysis          |
 | `web_fetch`                        | Retrieve readable public content without a browser      |
 
-All other public Pipkin tools are deferred: native `tool_search` can discover and activate them for direct calls, and native `codemode` can call them without activation. Tools activated by `tool_search` remain declared on that conversation branch. User-enabled native tools such as `read`, `edit`, and `write` remain intact. Authorized workers additionally receive directly declared private `explore`. [Agents](features/agents.md#worker-capabilities-and-restrictions) owns worker eligibility and callable restrictions. Exposure changes do not grant permission or bypass allowlists. The deferred `history_search` and `history_read` tools are for main sessions; see [Project History](features/history.md).
+All other public Pipkin tools are deferred: native `tool_search` can discover and activate them for direct calls, and native `codemode` can call them without activation. Tools activated by `tool_search` remain declared on that conversation branch. User-enabled native tools such as `read`, `edit`, and `write` remain intact. Exposure changes do not grant permission or bypass allowlists. See [Project History](features/history.md) for what the deferred `history_search` and `history_read` tools can read.
 
 At least one discovery path must be active. Pipkin currently checks once at the first turn, after the initial native startup wait; a slow MCP connection can outlast that wait, so the check can warn prematurely. This remains unresolved: Pi 0.99.1 exposes neither native connection state nor a startup-settlement notification to extensions, so turn timing cannot establish actual settlement. Setup warnings use UI notifications when available and stderr in print/JSON sessions, leaving protocol stdout untouched. Pipkin does not rewrite settings, crash, or enable every tool as a fallback. SDK hosts must supply the supported native factories and complete `bindExtensions()`; the CLI supplies them normally.
 
@@ -58,10 +55,6 @@ Native Pi exclusively owns MCP configuration, transport, authentication, discove
 2. Use `/mcp` to inspect configuration and connection state. For authorized authentication, use the native manager or `/mcp login <server>` (`pi mcp login <server>` from a shell). Anonymous and API-key servers use ordinary native MCP configuration; OAuth uses native login.
 
 Consult [Pi's MCP guide](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) for exact settings and authentication procedures. Never put secrets in repository files, URLs, or tool arguments. Pipkin does not manage MCP configuration or credentials.
-
-### Worker access
-
-[Agents](features/agents.md#native-mcp) describes which native MCP tools and resources Explore and Review inherit. Use native `/mcp` in the parent for setup, authentication, and connection checks.
 
 ### Figma operator gate
 
@@ -96,24 +89,11 @@ An entry is an exact path or has one complete `*` segment before a non-empty lit
 
 Files are limited to 64 KiB; each scope permits 64 entries of at most 1,024 characters, and both scopes resolve at most 256 concrete roots. Present malformed files, wrong-scope fields, invalid entries, and failed validation produce bounded, scope-labeled `/sandbox` diagnostics while valid sibling fields and entries still apply. Missing project files are silent. Configuration is snapshotted at session construction: run Pi's `/reload` after a change; Pipkin does not watch files mid-session.
 
-Configured project roots must be ignored and untracked, and remain narrow repository-read-only exceptions. They cannot overlap Git administration or global Pi/Pipkin configuration. Global roots cannot overlap the workspace, global configuration, Git administration, home/root, temporary roots, direct `PATH` directories, effective XDG configuration, or macOS preferences; a deliberately selected narrow child such as `~/Library/pnpm/store` is allowed when safe. `/sandbox` reports the configured-root count and bounded configuration problems without listing every path.
+Configured project roots must be ignored and untracked. They cannot overlap Git administration or global Pi/Pipkin configuration. Global roots cannot overlap the workspace, global configuration, Git administration, home/root, temporary roots, direct `PATH` directories, effective XDG configuration, or macOS preferences; a deliberately selected narrow child such as `~/Library/pnpm/store` is allowed when safe. `/sandbox` reports the configured-root count and bounded configuration problems without listing every path.
 
-## Model presets
+## Model preset
 
-Each preset requires:
-
-- a non-empty `provider/model` reference; and
-- a Pi-supported thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
-
-| Preset    | Roles                                 |
-| --------- | ------------------------------------- |
-| `utility` | Session naming                        |
-| `low`     | Explore, including nested exploration |
-| `high`    | Review                                |
-
-All three preset keys must be present; unknown preset keys are rejected. Pipkin does not silently substitute another provider for a missing or malformed preset. All presets may reference the same model if tiered routing is unnecessary.
-
-Explicit `model` or `thinking` arguments override a public `agent_start` invocation only and are not saved.
+The `utility` preset selects the model for automatic session naming. It requires a non-empty `provider/model` reference and a Pi-supported thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. If it is missing or invalid, Personality uses a local title rather than choosing another model.
 
 Pi owns provider credentials and `settings.json`; keep API keys out of Pipkin configuration.
 

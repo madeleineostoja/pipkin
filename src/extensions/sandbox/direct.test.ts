@@ -132,102 +132,21 @@ describe("Sandbox direct writes", () => {
     });
   });
 
-  it("allows temporary roots while keeping repository roots protected in repository-read-only mode", () => {
-    const { policy, temporaryRoot, workspace } = fixture();
-    expect(
-      decideDirectWrite(
-        join(temporaryRoot, "review.txt"),
-        policy,
-        "repository-read-only",
-      ),
-    ).toMatchObject({ kind: "allow" });
-    expect(
-      decideDirectWrite("source.ts", policy, "repository-read-only"),
-    ).toMatchObject({
-      kind: "deny",
-      reason:
-        "Sandbox: repository-read-only children cannot modify the repository.",
-      target: join(workspace, "source.ts"),
-    });
-  });
-
-  it("applies workspace modes to project configuration but always protects global configuration", () => {
-    const { policy, temporaryRoot, workspace } = fixture();
-    const configured = join(workspace, "generated");
-    mkdirSync(configured);
+  it("allows writes to project configuration while protecting global configuration", () => {
+    const { policy, temporaryRoot } = fixture();
     const globalConfig = join(temporaryRoot, "agent");
-    const configuredPolicy = {
-      ...policy,
-      git: {
-        worktreeRoot: workspace,
-        worktreeGitDir: join(workspace, ".git"),
-        commonGitDir: join(workspace, ".git"),
-      },
-      configuredWritableRoots: [realpathSync(configured)],
-      configurationRoots: [globalConfig],
-    };
+    const configuredPolicy = { ...policy, configurationRoots: [globalConfig] };
+    expect(decideDirectWrite(".git/index", configuredPolicy).kind).toBe(
+      "allow",
+    );
+    expect(decideDirectWrite(".pi/mcp.json", configuredPolicy).kind).toBe(
+      "allow",
+    );
     expect(
-      decideDirectWrite(
-        "generated/result.txt",
-        configuredPolicy,
-        "repository-read-only",
-      ),
-    ).toMatchObject({ kind: "allow" });
-    expect(
-      decideDirectWrite(
-        ".pi/mcp.json",
-        configuredPolicy,
-        "repository-read-only",
-      ),
+      decideDirectWrite(join(globalConfig, "mcp.json"), configuredPolicy),
     ).toMatchObject({
       kind: "deny",
-      reason: expect.stringContaining("cannot modify the repository"),
-    });
-    expect(
-      decideDirectWrite(".git/index", configuredPolicy, "workspace-write"),
-    ).toMatchObject({ kind: "allow" });
-    expect(
-      decideDirectWrite(".git/index", configuredPolicy, "repository-read-only"),
-    ).toMatchObject({
-      kind: "deny",
-      reason: expect.stringContaining("Git administration"),
-    });
-    expect(
-      decideDirectWrite(".pi/mcp.json", configuredPolicy, "workspace-write"),
-    ).toMatchObject({ kind: "allow" });
-    for (const mode of ["workspace-write", "repository-read-only"] as const) {
-      expect(
-        decideDirectWrite(
-          join(globalConfig, "mcp.json"),
-          configuredPolicy,
-          mode,
-        ),
-      ).toMatchObject({
-        kind: "deny",
-        reason: expect.stringContaining("global Pi configuration"),
-      });
-    }
-  });
-
-  it("keeps direct mutation repository-read-only even for dependency runtime state", () => {
-    const { policy, workspace } = fixture();
-    const dependencyRoot = join(workspace, "node_modules");
-    mkdirSync(dependencyRoot);
-    const dependencyPolicy = {
-      ...policy,
-      dependencyRoots: [realpathSync(dependencyRoot)],
-    };
-
-    expect(
-      decideDirectWrite(
-        "node_modules/.vite/results.json",
-        dependencyPolicy,
-        "repository-read-only",
-      ),
-    ).toMatchObject({
-      kind: "deny",
-      reason:
-        "Sandbox: repository-read-only children cannot modify the repository.",
+      reason: expect.stringContaining("global Pi configuration"),
     });
   });
 

@@ -32,7 +32,3 @@ export function formatDuration(milliseconds: number): string {
   }
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
-
-export function formatProgress(completed: number, total: number): string {
-  return `${completed}/${total}`;
-}

@@ -30,7 +30,7 @@ export async function handleHistoryCommand(
     }
     const status = await history.status();
     ctx.ui.notify(
-      `History: ${size(status.indexedBytes)} index, ${size(status.archiveBytes)} child transcripts. Captures across all projects: ${size(status.captureBytes)}.\n` +
+      `History: ${size(status.indexedBytes)} index. Captures across all projects: ${size(status.captureBytes)}.\n` +
         "Use /history rebuild to reset the index.",
       "info",
     );

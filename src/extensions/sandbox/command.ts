@@ -17,7 +17,6 @@ import { isAbsolute, relative } from "node:path";
 import { Panel } from "#lib/ui/panel";
 import { WideSelectList, type WideListItem } from "#lib/ui/wide-select-list";
 import type { SandboxDenial, SandboxDenialRecorder } from "./denials.js";
-import { writableProjection } from "./seatbelt.js";
 import type { SandboxSessionState } from "./state.js";
 import { sandboxStatus, syncSandboxStatus } from "./status.js";
 
@@ -26,7 +25,6 @@ function effectivePolicyFields(
   supportedMac: boolean,
 ): readonly [string, string][] {
   const status = sandboxStatus(state, supportedMac);
-  const repositoryReadOnly = status === "on" && state.repositoryReadOnly();
   if (status === "off") {
     return [
       ["Direct write/edit scope", "unrestricted (Sandbox off)"],
@@ -66,21 +64,13 @@ function effectivePolicyFields(
     ...configurationIssues,
     [
       "Direct write/edit scope",
-      repositoryReadOnly
-        ? `${[...policy.temporaryRoots, ...(policy.configuredWritableRoots ?? [])].join(", ") || "none"} (${(policy.configuredWritableRoots?.length ?? 0) > 0 ? "repository mutation denied except configured roots" : "repository mutation denied"})`
-        : [
-            policy.workspaceRoot,
-            ...policy.temporaryRoots,
-            ...(policy.configuredWritableRoots ?? []),
-          ].join(", "),
+      [
+        policy.workspaceRoot,
+        ...policy.temporaryRoots,
+        ...(policy.configuredWritableRoots ?? []),
+      ].join(", "),
     ],
-    [
-      "Bash writable roots",
-      writableProjection(
-        policy,
-        repositoryReadOnly ? "repository-read-only" : "workspace-write",
-      ).join(", ") || "none",
-    ],
+    ["Bash writable roots", policy.writableRoots.join(", ") || "none"],
   ];
 }
 
@@ -101,10 +91,7 @@ function panelDetail(
   denials: SandboxDenialRecorder,
 ): string {
   const status = sandboxStatus(state, supportedMac);
-  const repositoryReadOnly = status === "on" && state.repositoryReadOnly();
-  const lines = [
-    `Mode: ${status}${repositoryReadOnly ? " (repository-read-only child)" : ""}`,
-  ];
+  const lines = [`Mode: ${status}`];
   lines.push(
     ...effectivePolicyFields(state, supportedMac).map(
       ([label, value]) => `${label}: ${value}`,
@@ -440,13 +427,8 @@ export class SandboxPanel implements Component {
   #showPolicy(): void {
     this.#page = "policy";
     const status = sandboxStatus(this.options.state, this.options.supportedMac);
-    const repositoryReadOnly =
-      status === "on" && this.options.state.repositoryReadOnly();
     const fields: [string, string][] = [
-      [
-        "Mode",
-        `${status}${repositoryReadOnly ? " (repository-read-only child)" : ""}`,
-      ],
+      ["Mode", status],
       ...effectivePolicyFields(this.options.state, this.options.supportedMac),
     ];
     this.#panel = this.#makePanel("Sandbox policy", fieldsComponent(fields));

@@ -1,6 +1,5 @@
 import { isAbsolute, normalize } from "node:path";
 import { pathIsWithin, type SandboxPolicy } from "./policy.js";
-import type { SandboxWriteMode } from "./write-mode.js";
 
 export const SANDBOX_EXECUTABLE = "/usr/bin/sandbox-exec";
 
@@ -178,128 +177,13 @@ function markedDenyDefault(marker: string | undefined): string {
   return `(deny default (with message "${marker}"))`;
 }
 
-function protectedRoots(policy: SandboxPolicy): readonly string[] {
-  return Object.freeze(
-    [
-      policy.workspaceRoot,
-      ...(policy.git
-        ? [policy.git.worktreeGitDir, policy.git.commonGitDir]
-        : []),
-      ...(policy.configurationRoots ?? []),
-    ].filter(
-      (root, index, roots) =>
-        roots.findIndex((candidate) => candidate === root) === index,
-    ),
-  );
-}
-
-export function writableProjection(
-  policy: SandboxPolicy,
-  writeMode: SandboxWriteMode,
-): readonly string[] {
-  if (writeMode === "workspace-write") {
-    return policy.writableRoots;
-  }
-  return [
-    ...policy.temporaryRoots,
-    ...policy.runtimeRoots,
-    ...policy.dependencyRoots,
-    ...(policy.configuredWritableRoots ?? []),
-  ].filter(
-    (root, index, roots) =>
-      roots.findIndex((candidate) => candidate === root) === index &&
-      (!protectedRoots(policy).some((protectedRoot) =>
-        pathIsWithin(root, protectedRoot),
-      ) ||
-        policy.dependencyRoots.includes(root) ||
-        (policy.configuredWritableRoots ?? []).includes(root)),
-  );
-}
-
-function creationProjection(
-  policy: SandboxPolicy,
-  writeMode: SandboxWriteMode,
-  writableRoots: readonly string[],
-): readonly string[] {
-  if (writeMode === "workspace-write") {
-    return policy.creationRoots;
-  }
-  return policy.creationRoots.filter((creationRoot) =>
-    writableRoots.some(
-      (writableRoot) =>
-        creationRoot !== writableRoot &&
-        pathIsWithin(writableRoot, creationRoot),
-    ),
-  );
-}
-
-function protectedParameters(roots: readonly string[]): string[] {
-  return roots.map((root, index) => `protected${index}=${root}`);
-}
-
-function lockedRoots(
-  policy: SandboxPolicy,
-  writeMode: SandboxWriteMode,
-): readonly string[] {
-  return [
-    ...(writeMode === "repository-read-only" && policy.git
-      ? [policy.git.worktreeGitDir, policy.git.commonGitDir]
-      : []),
-    ...(policy.configurationRoots ?? []),
-  ].filter((root, index, roots) => roots.indexOf(root) === index);
-}
-
 function lockedParameters(roots: readonly string[]): string[] {
   return roots.map((root, index) => `locked${index}=${root}`);
 }
 
-function exceptionParameters(roots: readonly string[]): string[] {
-  return roots.map((root, index) => `exception${index}=${root}`);
-}
-
-function repositoryExceptions(
-  policy: SandboxPolicy,
-  repositoryRoots: readonly string[],
-): readonly string[] {
-  const locked = [
-    ...(policy.git ? [policy.git.worktreeGitDir, policy.git.commonGitDir] : []),
-    ...(policy.configurationRoots ?? []),
-  ];
-  return [
-    ...policy.dependencyRoots,
-    ...(policy.configuredWritableRoots ?? []),
-  ].filter(
-    (root, index, roots) =>
-      roots.indexOf(root) === index &&
-      !locked.some((lockedRoot) => pathIsWithin(root, lockedRoot)) &&
-      repositoryRoots.some(
-        (repositoryRoot) =>
-          root !== repositoryRoot && pathIsWithin(root, repositoryRoot),
-      ),
-  );
-}
-
-function exceptionIndices(
-  repositoryRoot: string,
-  exceptions: readonly string[],
-): readonly number[] {
-  return exceptions.flatMap((exception, index) =>
-    exception !== repositoryRoot && pathIsWithin(exception, repositoryRoot)
-      ? [index]
-      : [],
-  );
-}
-
-export function effectiveSeatbeltPolicy(
-  policy: SandboxPolicy,
-  writeMode: SandboxWriteMode,
-) {
-  const writableRoots = writableProjection(policy, writeMode);
-  const locked = lockedRoots(policy, writeMode);
-  const repositoryRoots =
-    writeMode === "repository-read-only" ? protectedRoots(policy) : [];
-  const exceptions = repositoryExceptions(policy, repositoryRoots);
-  const creationRoots = creationProjection(policy, writeMode, writableRoots);
+export function effectiveSeatbeltPolicy(policy: SandboxPolicy) {
+  const { writableRoots, creationRoots } = policy;
+  const locked = [...new Set(policy.configurationRoots ?? [])];
   const temporaryDirectory = [
     policy.preferredTemporaryDirectory,
     ...policy.temporaryRoots,
@@ -307,67 +191,21 @@ export function effectiveSeatbeltPolicy(
     (path) =>
       path !== undefined &&
       writableRoots.some((root) => pathIsWithin(path, root)) &&
-      !locked.some((root) => pathIsWithin(path, root)) &&
-      repositoryRoots.every(
-        (root) =>
-          !pathIsWithin(path, root) ||
-          exceptionIndices(root, exceptions).some((index) =>
-            pathIsWithin(path, exceptions[index]!),
-          ),
-      ),
+      !locked.some((root) => pathIsWithin(path, root)),
   );
-  return {
-    writeMode,
-    writableRoots,
-    creationRoots,
-    locked,
-    repositoryRoots,
-    exceptions,
-    temporaryDirectory,
-  };
+  return { writableRoots, creationRoots, locked, temporaryDirectory };
 }
 
-function protectedFilter(
-  kind: "literal" | "subpath",
-  protectedIndex: number,
-  exceptionIndices: readonly number[],
-): string {
-  const protectedPath = `(${kind} (param "protected${protectedIndex}"))`;
-  if (exceptionIndices.length === 0) {
-    return protectedPath;
-  }
-  const exceptions = exceptionIndices
-    .map((index) => `      (${kind} (param "exception${index}"))`)
-    .join("\n");
-  return `(require-all
-    ${protectedPath}
-    (require-not
-      (require-any
-${exceptions})))`;
-}
-
-export function sandboxProfile(
-  policy: SandboxPolicy,
-  marker?: string,
-  writeMode: SandboxWriteMode = "workspace-write",
-): string {
-  return renderProfile(effectiveSeatbeltPolicy(policy, writeMode), marker);
+export function sandboxProfile(policy: SandboxPolicy, marker?: string): string {
+  return renderProfile(effectiveSeatbeltPolicy(policy), marker);
 }
 
 function renderProfile(
   effective: ReturnType<typeof effectiveSeatbeltPolicy>,
   marker?: string,
 ): string {
-  const {
-    writeMode,
-    writableRoots,
-    creationRoots,
-    repositoryRoots,
-    locked,
-    exceptions,
-  } = effective;
+  const { writableRoots, creationRoots, locked } = effective;
   assertPaths(writableRoots, true);
-  assertPaths(repositoryRoots, true);
   assertCreationRoots(creationRoots, writableRoots);
   const recursiveRules = writableRoots.flatMap((_, index) => [
     `  (literal (param "root${index}"))`,
@@ -386,22 +224,7 @@ function renderProfile(
       `(deny file-write* (with message "${marker ?? "PIPKIN_PROTECTED"}") (subpath (param "locked${index}")))`,
     ])
     .join("\n");
-  const denies = `${lockedDenies}${
-    writeMode === "repository-read-only"
-      ? `\n${repositoryRoots
-          .flatMap((repositoryRoot, index) => {
-            const indices = exceptionIndices(repositoryRoot, exceptions);
-            return [
-              `(deny file-write* (with message "${marker ?? "PIPKIN_REPOSITORY_READ_ONLY"}") ${protectedFilter("literal", index, indices)})`,
-              `(deny file-write* (with message "${marker ?? "PIPKIN_REPOSITORY_READ_ONLY"}") ${protectedFilter("subpath", index, indices)})`,
-            ];
-          })
-          .join("\n")}`
-      : ""
-  }`;
-  const ipc =
-    writeMode === "workspace-write" ? `\n${WORKSPACE_IPC_PROFILE}` : "";
-  return `${SANDBOX_PROFILE.replace("(deny default)", markedDenyDefault(marker))}${ipc}${allow}${denies ? `\n${denies}` : ""}`;
+  return `${SANDBOX_PROFILE.replace("(deny default)", markedDenyDefault(marker))}\n${WORKSPACE_IPC_PROFILE}${allow}${lockedDenies ? `\n${lockedDenies}` : ""}`;
 }
 
 export function sandboxArguments(
@@ -409,14 +232,10 @@ export function sandboxArguments(
     policy: SandboxPolicy;
     shell: Readonly<{ shell: string; args: readonly string[] }>;
     marker?: string;
-    writeMode?: SandboxWriteMode;
   }>,
 ): string[] {
   return launchArguments(
-    effectiveSeatbeltPolicy(
-      options.policy,
-      options.writeMode ?? "workspace-write",
-    ),
+    effectiveSeatbeltPolicy(options.policy),
     options.shell,
     options.marker,
   );
@@ -427,24 +246,11 @@ export function launchArguments(
   shell: Readonly<{ shell: string; args: readonly string[] }>,
   marker?: string,
 ): string[] {
-  const {
-    writeMode,
-    writableRoots,
-    creationRoots,
-    repositoryRoots,
-    locked,
-    exceptions,
-  } = effective;
+  const { writableRoots, creationRoots, locked } = effective;
   const definitions = [
     ...writableRoots.map((root, index) => `root${index}=${root}`),
     ...creationParameters(creationRoots),
     ...lockedParameters(locked),
-    ...(writeMode === "repository-read-only"
-      ? [
-          ...protectedParameters(repositoryRoots),
-          ...exceptionParameters(exceptions),
-        ]
-      : []),
   ];
   return [
     ...definitions.flatMap((value) => ["-D", value]),

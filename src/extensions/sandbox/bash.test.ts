@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
   chmodSync,
@@ -652,76 +651,6 @@ printf last`,
     }
   });
 
-  it("uses the same repository-read-only profile for ordinary and managed launches", async () => {
-    const { executable, policy, workspace } = fixture();
-    const arguments_: string[][] = [];
-    const temporaryDirectories: Array<string | undefined> = [];
-    const fallback = realpathSync("/tmp");
-    const runtime = createSandboxBashRuntime({
-      policy: {
-        ...policy,
-        preferredTemporaryDirectory: workspace,
-        temporaryRoots: [workspace, fallback],
-        writableRoots: [workspace, fallback],
-      },
-      enabled: () => true,
-      repositoryReadOnly: () => true,
-      supportedMac: true,
-      sandboxExecutable: executable,
-      spawn: (command, args, options) => {
-        arguments_.push([...args]);
-        temporaryDirectories.push(options?.env?.TMPDIR);
-        return spawn(command, args, options);
-      },
-    });
-    const ctx = {
-      sessionManager: {
-        getSessionId: () => "shared-session",
-        getSessionFile: () => undefined,
-      },
-    } as never;
-    const definition = createSandboxBashDefinition(workspace, runtime);
-
-    await definition.execute(
-      "foreground-readonly",
-      { command: "printf foreground" },
-      undefined,
-      undefined,
-      ctx,
-    );
-    const lease = await runtime.startManaged({
-      toolCallId: "managed-readonly",
-      command: "printf managed",
-      cwd: workspace,
-      ctx,
-      signal: undefined,
-      onOutput: () => undefined,
-    });
-    await lease.completion;
-
-    expect(temporaryDirectories).toEqual([fallback, fallback]);
-    expect(arguments_).toHaveLength(2);
-    for (const args of arguments_) {
-      const profile = args[args.indexOf("-p") + 1]!;
-      expect(args).toEqual(
-        expect.arrayContaining([
-          "-D",
-          `root0=${fallback}`,
-          "-D",
-          `protected0=${workspace}`,
-        ]),
-      );
-      expect(profile).toContain('(literal (param "protected0"))');
-      expect(profile).toContain('(subpath (param "protected0"))');
-    }
-    expect(arguments_[0]!.filter((value) => value.startsWith("root"))).toEqual(
-      arguments_[1]!.filter((value) => value.startsWith("root")),
-    );
-    expect(
-      arguments_[0]!.filter((value) => value.startsWith("protected")),
-    ).toEqual(arguments_[1]!.filter((value) => value.startsWith("protected")));
-  });
-
   it("gives public Bash and managed leases the same protected environment", async () => {
     const { executable, workspace } = fixture();
     const laterTemporaryDirectory = tmpdir();
@@ -873,14 +802,19 @@ printf last`,
   it.skipIf(
     process.platform !== "darwin" || process.env.PIPKIN_SEATBELT_SMOKE !== "1",
   )(
-    "enforces write modes while allowing temp writes, child signals and managed stop",
+    "allows workspace and temporary writes, child signals, and managed stop",
     async () => {
       const { workspace } = fixture();
-      let repositoryReadOnly = false;
+      const policy = await resolveSandboxPolicy({ sessionCwd: workspace });
       const runtime = createSandboxBashRuntime({
-        policy: await resolveSandboxPolicy({ sessionCwd: workspace }),
+        policy: {
+          ...policy,
+          configurationRoots: [
+            ...(policy.configurationRoots ?? []),
+            join(policy.workspaceRoot, ".pi", "locked"),
+          ],
+        },
         enabled: () => true,
-        repositoryReadOnly: () => repositoryReadOnly,
       });
       try {
         const exec = (command: string) =>
@@ -891,17 +825,11 @@ printf last`,
         expect(
           (await exec("mkdir .pi && printf '{}' > .pi/mcp.json")).exitCode,
         ).toBe(0);
-        repositoryReadOnly = true;
         expect(
           (await exec('f=$(mktemp "$TMPDIR/pipkin-smoke.XXXXXXXX") && rm "$f"'))
             .exitCode,
         ).toBe(0);
-        expect((await exec("printf denied > .pi/mcp.json")).exitCode).not.toBe(
-          0,
-        );
-        expect(readFileSync(join(workspace, ".pi/mcp.json"), "utf8")).toBe(
-          "{}",
-        );
+        expect((await exec("printf denied > .pi/locked")).exitCode).not.toBe(0);
         expect(
           (
             await exec(

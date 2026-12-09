@@ -15,7 +15,6 @@ import {
   SandboxPolicyError,
   resolveSandboxPolicy,
 } from "./policy.js";
-import { sandboxArguments } from "./seatbelt.js";
 
 const directories: string[] = [];
 
@@ -80,17 +79,7 @@ describe("Sandbox policy", () => {
         ? [join(canonicalHome, "Library")]
         : []),
     ]);
-    expect(
-      sandboxArguments({
-        policy,
-        shell: { shell: "/bin/bash", args: ["-s"] },
-        writeMode: "repository-read-only",
-      }),
-    ).toEqual(
-      expect.arrayContaining(
-        expected.map((root, index) => `root${index + 1}=${root}`),
-      ),
-    );
+    expect(policy.writableRoots).toEqual(expect.arrayContaining(expected));
   });
 
   it("uses default XDG cache and macOS cache roots without granting state", async () => {
@@ -357,7 +346,7 @@ describe("Sandbox policy", () => {
     expect(policy.writableRoots).not.toContain(realpathSync(root));
   });
 
-  it("grants only valid untracked dependency trees to repository-read-only Bash", async () => {
+  it("discovers valid untracked dependency trees for Bash", async () => {
     const root = directory("dependencies");
     const modules = join(root, "node_modules");
     const temporary = directory("dependencies-temporary");
@@ -376,17 +365,6 @@ describe("Sandbox policy", () => {
     });
 
     expect(policy.dependencyRoots).toEqual([realpathSync(modules)]);
-    expect(
-      sandboxArguments({
-        policy,
-        shell: { shell: "/bin/bash", args: ["-s"] },
-        writeMode: "repository-read-only",
-      }),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining(`=${realpathSync(modules)}`),
-      ]),
-    );
   });
 
   it("rejects dependency roots containing tracked source or symlink targets", async () => {

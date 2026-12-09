@@ -29,7 +29,6 @@
       "./src/extensions/guidance/index.ts",
       "./src/extensions/lsp/index.ts",
       "./src/extensions/processes/index.ts",
-      "./src/extensions/subagents/index.ts",
       "./src/extensions/history/index.ts",
       "./src/extensions/web/index.ts",
       "./src/extensions/browser/index.ts",
@@ -40,11 +39,9 @@
     "#lib/*": "./src/lib/*.ts",
     "#ui/activity": "./src/extensions/ui/activity.ts",
     "#ui/status": "./src/extensions/ui/status.ts",
-    "#sandbox/runtime": "./src/extensions/sandbox/runtime.ts",
     "#sandbox/bash": "./src/extensions/sandbox/bash-capability.ts",
     "#context/retained-output": "./src/extensions/context/retained-output.ts",
     "#context/historical-output": "./src/extensions/context/historical-output.ts",
-    "#subagents/archive": "./src/extensions/subagents/archive.ts",
     "#test/*": "./test/support/*.ts"
   },
   "scripts": {

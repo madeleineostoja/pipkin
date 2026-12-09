@@ -7,7 +7,6 @@ import {
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import {
   ACTIVITY_CHANNEL,
-  ACTIVITY_PROGRESS_MAX,
   ACTIVITY_TEXT_BYTE_LIMIT,
   ACTIVITY_TIMESTAMP_MAX,
   createActivityPublisher,
@@ -83,9 +82,9 @@ describe("Activity", () => {
     const events = createEventBus();
     const store = new ActivityStore();
     events.on(ACTIVITY_CHANNEL, (event) => store.accept(event));
-    const first = createActivityPublisher(events, "subagents");
+    const first = createActivityPublisher(events, "processes");
     expect(first.upsert(record("first"))).toBe(true);
-    const second = createActivityPublisher(events, "subagents");
+    const second = createActivityPublisher(events, "processes");
     expect(store.records).toEqual([]);
     expect(first.upsert(record("stale"))).toBe(true);
     expect(store.records).toEqual([]);
@@ -95,7 +94,7 @@ describe("Activity", () => {
     expect(store.records).toEqual([]);
   });
 
-  it("rejects malformed events, cycles, and excess active records", () => {
+  it("rejects malformed events and excess active records", () => {
     const store = new ActivityStore();
     expect(
       store.accept({
@@ -112,25 +111,7 @@ describe("Activity", () => {
       generation: "g",
       operation: "replace",
     });
-    expect(
-      store.accept({
-        version: 1,
-        source: "x",
-        generation: "g",
-        operation: "upsert",
-        record: record("a", { parent: { source: "x", id: "b" } }),
-      }),
-    ).toBe(true);
-    expect(
-      store.accept({
-        version: 1,
-        source: "x",
-        generation: "g",
-        operation: "upsert",
-        record: record("b", { parent: { source: "x", id: "a" } }),
-      }),
-    ).toBe(false);
-    for (let index = 0; index < 63; index += 1) {
+    for (let index = 0; index < 64; index += 1) {
       store.accept({
         version: 1,
         source: "x",
@@ -157,7 +138,7 @@ describe("Activity", () => {
     const publisher = createActivityPublisher(events, "x");
     publisher.upsert(record("first", { updatedAt: 1 }));
     publisher.upsert(record("second", { updatedAt: 2 }));
-    publisher.upsert(record("first", { updatedAt: 3, metric: "20k context" }));
+    publisher.upsert(record("first", { updatedAt: 3, title: "Updated task" }));
 
     expect(store.records.map((item) => item.id)).toEqual(["first", "second"]);
   });
@@ -269,121 +250,9 @@ describe("Activity", () => {
     expect(validateActivityRecord(record("x", { updatedAt: -1 }))).toBe(false);
     expect(
       validateActivityRecord(
-        record("x", { progress: { completed: 0.5, total: 1 } }),
-      ),
-    ).toBe(false);
-    expect(
-      validateActivityRecord(
-        record("x", {
-          progress: { completed: 1, total: ACTIVITY_PROGRESS_MAX + 1 },
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      validateActivityRecord(
         record("x", { title: "😀".repeat(ACTIVITY_TEXT_BYTE_LIMIT) }),
       ),
     ).toBe(false);
-  });
-
-  it("rejects malformed expansion fields before they reach the pane", () => {
-    expect(validateActivityRecord(record("x", { expandedOnly: "yes" }))).toBe(
-      false,
-    );
-    expect(
-      validateActivityRecord(
-        record("x", { expandedMetric: "unsafe\u001b[31m" }),
-      ),
-    ).toBe(false);
-    expect(
-      validateActivityRecord(record("x", { expandedMetric: "x".repeat(241) })),
-    ).toBe(false);
-  });
-
-  it("hides expanded-only work from compact overflow and reserves headers before metrics and previews", () => {
-    const events = createEventBus();
-    const store = new ActivityStore();
-    events.on(ACTIVITY_CHANNEL, (event) => store.accept(event));
-    const agents = createActivityPublisher(events, "subagents");
-    const processes = createActivityPublisher(events, "processes");
-    agents.upsert(
-      record("parent", {
-        label: "Agent · Review",
-        title: "Review changes",
-        startedAt: 0,
-        metric: "2 guidance pending · 1 exploring",
-        expandedMetric: "Context 82k/200k · Usage 140k · $0.12",
-        detail: "Checking producers…",
-      }),
-    );
-    agents.upsert(
-      record("child", {
-        parent: { source: "subagents", id: "parent" },
-        title: "Inspect lifecycle",
-        expandedOnly: true,
-        expandedMetric: "Context 24k/200k · Usage 31k · $0.02",
-        detail: "Reading shutdown…",
-      }),
-    );
-    processes.upsert(
-      record("build", {
-        label: "Process",
-        title: "Build project",
-        detail: "$ npm run build",
-        startedAt: 0,
-      }),
-    );
-
-    const compact = renderActivity(store.records, 120, theme, 35_000, {
-      lineLimit: 1,
-    }).join("\n");
-    expect(compact).toContain("Review changes");
-    expect(compact).toContain("1 exploring");
-    expect(compact).toContain("… 1 more");
-    expect(compact).not.toContain("Inspect lifecycle");
-    const compactAll = renderActivity(store.records, 120, theme, 35_000).join(
-      "\n",
-    );
-    expect(compactAll).toContain("Build project");
-    expect(compactAll).toContain("35s");
-    expect(compactAll).not.toContain("Usage");
-    expect(compactAll).not.toContain("npm");
-    const narrowCompact = renderActivity(store.records, 60, theme, 35_000);
-    expect(narrowCompact[0]).toContain("Agent · Review");
-    expect(narrowCompact[0]).toContain("Review changes");
-    expect(narrowCompact[0]).toContain("2 guidance");
-    expect(narrowCompact[0]).toContain("35s");
-    expect(narrowCompact[1]).toContain("Build project");
-    expect(narrowCompact[1]).toContain("35s");
-    expect(narrowCompact.every((line) => visibleWidth(line) <= 60)).toBe(true);
-
-    const crowded = renderActivity(store.records, 120, theme, 35_000, {
-      expanded: true,
-      lineLimit: 5,
-    });
-    expect(crowded).toHaveLength(5);
-    expect(crowded.join("\n")).toContain("Build project");
-    expect(crowded.join("\n")).toContain("└");
-    expect(crowded.join("\n")).toContain("Usage 140k");
-    expect(crowded.join("\n")).toContain("Usage 31k");
-    expect(crowded.join("\n")).not.toContain("Checking");
-    expect(crowded.join("\n")).not.toContain("more");
-    const roomy = renderActivity(store.records, 120, theme, 35_000, {
-      expanded: true,
-      lineLimit: 8,
-    });
-    expect(roomy).toHaveLength(8);
-    expect(roomy.join("\n")).toContain("Checking producers…");
-    expect(roomy.join("\n")).toContain("    Reading shutdown…");
-    expect(roomy.join("\n")).toContain("$ npm run build");
-    for (const width of [1, 24]) {
-      const narrow = renderActivity(store.records, width, theme, 35_000, {
-        expanded: true,
-        lineLimit: 8,
-      });
-      expect(narrow.every((line) => visibleWidth(line) <= width)).toBe(true);
-    }
-    store.dispose();
   });
 
   it("registers the activity widget only while records exist", () => {
@@ -445,7 +314,6 @@ describe("Activity", () => {
       operation: "upsert",
       record: record("long", {
         title: "a deliberately long activity title that must truncate",
-        metric: "12k context",
       }),
     });
     let factory:
@@ -573,7 +441,7 @@ describe("Activity", () => {
     expect(retired.handleMouse?.(click)).toBeUndefined();
   });
 
-  it("keeps hierarchy, details, overflow, and ANSI-safe width bounded", () => {
+  it("keeps command previews, overflow, and ANSI-safe width bounded", () => {
     const store = new ActivityStore();
     store.accept({
       version: 1,
@@ -595,10 +463,8 @@ describe("Activity", () => {
       source: "x",
       generation: "g",
       operation: "upsert",
-      record: record("child", {
-        parent: { source: "x", id: "root0" },
+      record: record("preview", {
         detail: "reading registration paths",
-        metric: "82k context",
         updatedAt: 1,
       }),
     });
@@ -614,6 +480,11 @@ describe("Activity", () => {
       expanded: true,
     });
     expect(roomy.join("\n")).toContain("reading");
+    expect(
+      renderActivity(store.records, 24, theme, Date.now(), {
+        lineLimit: 12,
+      }).join("\n"),
+    ).not.toContain("reading");
     expect(roomy.join("\n")).not.toContain("more");
     store.dispose();
   });

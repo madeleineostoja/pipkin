@@ -11,25 +11,19 @@ import {
   presetIssue,
 } from "./config.ts";
 
-const models = {
-  utility: { model: "test/utility", thinking: "minimal" },
-  low: { model: "test/low", thinking: "low" },
-
-  high: { model: "test/high", thinking: "high" },
-};
+const models = { utility: { model: "test/utility", thinking: "minimal" } };
 
 describe("Pipkin config", () => {
-  it("keeps valid sections when a sibling preset is invalid", () => {
+  it("keeps valid settings when the utility preset is invalid", () => {
     const snapshot = parsePipkinConfig(
       JSON.stringify({
-        models: { ...models, utility: { model: "bad", thinking: "minimal" } },
-
+        models: { utility: { model: "bad", thinking: "minimal" } },
+        nickname: "Mads",
         unsupported: { enabled: false },
       }),
     );
     expect(snapshot.config.models.utility).toBeUndefined();
-    expect(snapshot.config.models.low).toEqual(models.low);
-
+    expect(snapshot.config.nickname).toBe("Mads");
     expect(snapshot.config).not.toHaveProperty("unsupported");
     expect(snapshot.issues).toContainEqual(
       expect.objectContaining({ path: "unsupported" }),
@@ -37,29 +31,19 @@ describe("Pipkin config", () => {
     expect(presetIssue(snapshot, "utility")?.message).toContain("model");
   });
 
-  it("reports missing and unknown model fields without substituting a preset", () => {
+  it("reports unknown model presets and fields without substituting a preset", () => {
     const snapshot = parsePipkinConfig(
       JSON.stringify({
         models: {
-          utility: models.utility,
-          low: { model: "test/low", thinking: "nope" },
-          high: { ...models.high, extra: true },
-          extra: models.low,
+          utility: { ...models.utility, extra: true },
+          extra: models.utility,
         },
       }),
     );
-    expect(snapshot.config.models.low).toBeUndefined();
-
-    expect(snapshot.config.models.high).toBeUndefined();
-    expect(presetIssue(snapshot, "high")?.path).toBe("models.high.extra");
-
-    expect(snapshot.issues.map((issue) => issue.path)).toEqual(
-      expect.arrayContaining([
-        "models.low",
-
-        "models.high.extra",
-        "models.extra",
-      ]),
+    expect(snapshot.config.models.utility).toBeUndefined();
+    expect(presetIssue(snapshot, "utility")?.path).toBe("models.utility.extra");
+    expect(snapshot.issues.map((issue) => issue.path)).toContain(
+      "models.extra",
     );
   });
 

@@ -168,7 +168,6 @@ export function createSandboxBashRuntime(
   options: Readonly<{
     policy?: SandboxPolicy;
     enabled: () => boolean;
-    repositoryReadOnly?: () => boolean;
     supportedMac?: boolean;
     unavailableReason?: string;
     shellPath?: string;
@@ -187,14 +186,7 @@ export function createSandboxBashRuntime(
   }>();
   const supportedMac = options.supportedMac ?? process.platform === "darwin";
   const protectedMode = () => options.enabled();
-  const effective =
-    options.policy &&
-    effectiveSeatbeltPolicy(
-      options.policy,
-      options.repositoryReadOnly?.()
-        ? "repository-read-only"
-        : "workspace-write",
-    );
+  const effective = options.policy && effectiveSeatbeltPolicy(options.policy);
   let disposed = false;
   let disposing: Promise<void> | undefined;
   const terminationWaitMs = options.terminationWaitMs ?? TERMINATION_WAIT_MS;

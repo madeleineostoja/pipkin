@@ -19,10 +19,6 @@ import {
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import {
-  bindSandboxHost as bindSandboxMode,
-  prepareSandboxChild,
-} from "#sandbox/runtime";
 import { createManagedSessionHarness } from "../support/managed-session.ts";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -58,7 +54,6 @@ import {
   expectedExtensions,
   expectedTools,
   expectedDirectTools,
-  privateExposures,
 } from "./inventory.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -68,13 +63,10 @@ const safetyPaths = [
   "src/extensions/readonly/index.ts",
 ];
 const managedGlobalSymbols = [
-  "pipkin:sandbox:runtime",
   "pipkin:sandbox:bash",
-  "pipkin:subagents:manager",
   "pipkin:lsp:pool",
   "pipkin:lsp:unavailable-warnings",
 ].map(Symbol.for);
-const runtimeManagerKey = Symbol.for("pipkin:subagents:manager");
 
 type BundleFixture = {
   agentDir: string;
@@ -119,12 +111,7 @@ async function loadBundle(
   writeFileSync(
     configPath,
     JSON.stringify({
-      models: Object.fromEntries(
-        ["utility", "low", "high"].map((tier) => [
-          tier,
-          { model: "openai/gpt-4o", thinking: "off" },
-        ]),
-      ),
+      models: { utility: { model: "openai/gpt-4o", thinking: "off" } },
       nickname: "Pipkin",
     }),
   );
@@ -136,17 +123,6 @@ async function loadBundle(
   }
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const dispose = async () => {
-    const manager = (globalThis as Record<symbol, unknown>)[
-      runtimeManagerKey
-    ] as
-      | {
-          coordinators?: WeakMap<
-            object,
-            { runtime?: { dispose?: () => Promise<void> } }
-          >;
-        }
-      | undefined;
-    await manager?.coordinators?.get(eventBus)?.runtime?.dispose?.();
     eventBus.clear();
     for (const listener of process.listeners("exit")) {
       if (!exitListeners.has(listener)) {
@@ -573,9 +549,6 @@ describe("Pipkin bundle", () => {
     expect(definitions.map(({ name }) => name).sort()).toEqual(
       [...Object.keys(expectedTools), "bash"].sort(),
     );
-    expect(definitions.map(({ name }) => name)).not.toEqual(
-      expect.arrayContaining(Object.keys(privateExposures)),
-    );
     for (const definition of definitions) {
       expect(definition.namespace?.description?.trim()).toBeTruthy();
       expect(
@@ -800,8 +773,10 @@ describe("Pipkin bundle", () => {
         context,
       );
       expect(mcp.render(200).join("\n").trimEnd()).toBe("Historical result.");
-      const agent = definitions.find((tool) => tool.name === "agent_start")!;
-      expect(resolve("agent_start")?.renderResult).toBe(agent.renderResult);
+      const process = definitions.find(
+        (tool) => tool.name === "process_start",
+      )!;
+      expect(resolve("process_start")?.renderResult).toBe(process.renderResult);
       expect(resolve("not_registered")).toBeUndefined();
       expect(errors).toEqual([]);
     } finally {
@@ -1181,9 +1156,6 @@ describe("Pipkin bundle", () => {
 
   it("recovers Bash evidence and a process accepted by a codemode script that later throws", async () => {
     const fixture = await loadBundle({ nativeFactories: true });
-    const parent = createEventBus();
-    const mode = bindSandboxMode(parent, () => false);
-    const pending = prepareSandboxChild(parent, fixture.eventBus);
     const host = await nativeSession(fixture);
     try {
       const results = await host.prompt([
@@ -1241,8 +1213,6 @@ describe("Pipkin bundle", () => {
       expect(host.errors).toEqual([]);
     } finally {
       await host.dispose();
-      pending?.dispose();
-      mode.dispose();
     }
   });
 
@@ -1848,7 +1818,6 @@ describe("Pipkin bundle", () => {
       { formatCompactTokens },
       { setPipkinStatus },
       { createActivityPublisher },
-      { bindSandboxHost },
       { startSandboxManagedExecution },
       { reserveOutput, outputScope },
     ] = await Promise.all([
@@ -1856,7 +1825,6 @@ describe("Pipkin bundle", () => {
       import("#lib/ui/metrics"),
       import("#ui/status"),
       import("#ui/activity"),
-      import("#sandbox/runtime"),
       import("#sandbox/bash"),
       import("#context/retained-output"),
     ]);
@@ -1865,7 +1833,6 @@ describe("Pipkin bundle", () => {
     for (const fn of [
       setPipkinStatus,
       createActivityPublisher,
-      bindSandboxHost,
       startSandboxManagedExecution,
       reserveOutput,
       outputScope,
@@ -1909,7 +1876,7 @@ describe("Pipkin bundle", () => {
     )) {
       const source = readFileSync(path, "utf8");
       expect(source).not.toMatch(
-        /@pi-extensions\/|pi-subagents\/runtime|pi-mcp-adapter|MCP_DIRECT_TOOLS|pipkin\/auth\.json/,
+        /@pi-extensions\/|pi-mcp-adapter|MCP_DIRECT_TOOLS|pipkin\/auth\.json/,
       );
       expect(source).not.toMatch(
         /(?:from|import)\s*\(?["'][^"']*extensions\/[^"']+\/index(?:\.ts|\.js)?["']/,

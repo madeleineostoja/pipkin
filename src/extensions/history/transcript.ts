@@ -212,9 +212,6 @@ export function evidenceReference(
 }
 
 export function evidencePointer(reference: string) {
-  if (sourceIdPattern.test(reference)) {
-    return { source: reference };
-  }
   const match = /^history:v1:([a-zA-Z0-9_-]{1,700})$/.exec(reference);
   if (!match) {
     return undefined;

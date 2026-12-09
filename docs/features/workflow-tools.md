@@ -1,6 +1,6 @@
 # Workflow tools
 
-Pipkin includes several focused utilities for semantic navigation, overlapping commands, durable friction notes, and transcript-independent side questions.
+Pipkin includes several focused utilities for semantic navigation, overlapping commands, and durable friction notes.
 
 ## LSP
 
@@ -20,7 +20,7 @@ Nine read-only tools in the `lsp` namespace complement text search with language
 
 Position tools take `{file, position, timeout?}`. `position` is either `{line,column}` or `{line,symbol,occurrence?}`; all numeric selectors are positive integers. Symbol selection finds literal text on that line, with occurrence defaulting to the first match. Columns count UTF-16 code units; coordinates are 1-based, and range ends are exclusive. A column may be one past the line end, not beyond it. File tools take `{file,timeout?}`; workspace symbols takes `{query,file?,timeout?}` to search symbol names through one selected language server, with `file` routing to a language/workspace rather than restricting matches to that file; status takes `{}`. Files must be inside the caller's workspace, including after symlink resolution.
 
-Use LSP for focused semantic relationships, text search for literal discovery, and Explore for multi-step mapping. Diagnostics are advisory; project lint, typecheck, tests, and builds remain authoritative.
+Use LSP for focused semantic relationships and text search for literal discovery. Diagnostics are advisory; project lint, typecheck, tests, and builds remain authoritative.
 
 ### Supported languages
 
