@@ -19,6 +19,7 @@ import { stripVTControlCharacters } from "node:util";
 import type {
   ExtensionAPI,
   ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
 export {
@@ -117,6 +118,7 @@ export type CaptureData = {
 };
 export type OutputHost = ExtensionAPI["events"];
 const LOOKUP = "pipkin:context:output-lookup";
+const deliveryType = "pipkin:context:output-delivery:v1";
 
 export function boundedPreview(
   value: string,
@@ -380,6 +382,87 @@ export class OutputScope {
     const record = this.load(reference);
     return record && this.authorized(record, ctx) ? record : undefined;
   }
+  readHistorical(
+    reference: string,
+    path: readonly SessionEntry[],
+  ): OutputRecord | undefined {
+    const record = this.load(reference);
+    const linked = path.at(-1);
+    if (
+      !record ||
+      record.origin.ephemeral ||
+      linked?.type !== "message" ||
+      linked.message.role !== "toolResult" ||
+      record.origin.anchor === null
+    ) {
+      return undefined;
+    }
+    const beforeResult = path.slice(0, -1);
+    const anchor = beforeResult.findIndex(
+      (entry) =>
+        entry.id === record.origin.anchor &&
+        entryFingerprint(entry) === record.origin.anchorFingerprint,
+    );
+    if (anchor === -1) {
+      return undefined;
+    }
+    const result = linked.message;
+    // Read the producer-owned result header, not arbitrary command stdout.
+    if (
+      (result.toolName === "bash" &&
+        record.source.sourceTool === "bash" &&
+        result.toolCallId === record.source.callId) ||
+      (processDeliveryTool(result.toolName) &&
+        record.source.sourceTool === "process_start")
+    ) {
+      const header = result.content[0];
+      if (header?.type === "text") {
+        try {
+          const payload = JSON.parse(header.text.split("\n", 1)[0]!);
+          return payload?.retention === "retained" &&
+            payload.outputRef === reference
+            ? record
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      }
+    }
+    if (result.toolName !== "codemode") {
+      return undefined;
+    }
+    // Native codemode keeps actual nested call IDs separate from script stdout.
+    const calls = (result.details as { calls?: unknown } | undefined)?.calls;
+    if (!Array.isArray(calls)) {
+      return undefined;
+    }
+    if (record.source.sourceTool === "bash") {
+      return calls.some(
+        (call) => call?.name === "bash" && call.id === record.source.callId,
+      )
+        ? record
+        : undefined;
+    }
+    // A process can issue several distinct snapshots from one start. Match the
+    // specific delivery of this capture to a call in this visible script result.
+    return beforeResult.slice(anchor + 1).some((entry) => {
+      if (entry.type !== "custom" || entry.customType !== deliveryType) {
+        return false;
+      }
+      const delivery = entry.data as
+        | { reference?: unknown; toolName?: unknown; callId?: unknown }
+        | undefined;
+      return (
+        delivery?.reference === reference &&
+        calls.some(
+          (call) =>
+            call?.name === delivery.toolName && call.id === delivery.callId,
+        )
+      );
+    })
+      ? record
+      : undefined;
+  }
   private load(reference: string): OutputRecord | undefined {
     const parsed = parseOutputReference(reference);
     if (!parsed) {
@@ -575,6 +658,37 @@ export function outputScope(host: OutputHost): OutputScope {
   }
   return scope;
 }
+function processDeliveryTool(name: string): boolean {
+  return (
+    name === "process_inspect" ||
+    name === "process_wait" ||
+    name === "process_stop"
+  );
+}
+
+export function recordProcessOutputDelivery(
+  pi: Pick<ExtensionAPI, "appendEntry">,
+  toolName: string,
+  callId: string,
+  retention: Retention,
+): void {
+  if (
+    retention.retention !== "retained" ||
+    parseOutputReference(retention.outputRef)?.scopeId.length !== 64
+  ) {
+    return;
+  }
+  try {
+    pi.appendEntry(deliveryType, {
+      reference: retention.outputRef,
+      toolName,
+      callId,
+    });
+  } catch {
+    // Historical linking is optional when the transcript cannot be written.
+  }
+}
+
 export function reserveOutput(
   host: OutputHost,
   ctx: ExtensionContext,

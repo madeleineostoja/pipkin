@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { inheritMcpTools } from "./worker-mcp.js";
 import { createChildResourceLoader } from "./worker-resources.js";
+import { createArchivedChild, settleArchivedChild } from "./archive.js";
 import {
   toolCallRenderer,
   toolResultRenderer,
@@ -133,6 +134,7 @@ export type RuntimeSnapshot<TResult = unknown> = {
   effectiveThinking?: ThinkingLevel;
   extensionBinding: ExtensionBindingStatus;
   cleanupComplete?: boolean;
+  historyReference?: string;
   canSteer?: boolean;
   timestamps: RuntimeTimestamps;
   health?: RuntimeHealth;
@@ -190,6 +192,7 @@ type RuntimeRecord = Omit<RuntimeSnapshot, "timestamps"> &
     scope: string;
     retired?: boolean;
     session?: AgentSession;
+    archivedChild?: SessionManager;
     canSteer?: boolean;
     steeringQueue: SteeringDelivery[];
     steeringInFlight?: SteeringDelivery;
@@ -357,6 +360,9 @@ function projectSnapshot(record: RuntimeRecord): RuntimeSnapshot {
       : { effectiveThinking: record.effectiveThinking }),
     extensionBinding: record.extensionBinding,
     cleanupComplete: record.cleanupComplete ?? false,
+    ...(record.historyReference
+      ? { historyReference: record.historyReference }
+      : {}),
     ...(record.canSteer === undefined ? {} : { canSteer: record.canSteer }),
     timestamps: {
       queuedAt: record.queuedAt,
@@ -374,7 +380,9 @@ function projectSnapshot(record: RuntimeRecord): RuntimeSnapshot {
   };
 }
 
-function isTerminal(status: SubagentRuntimeStatus): boolean {
+function isTerminal(
+  status: SubagentRuntimeStatus,
+): status is "completed" | "failed" | "stopped" {
   return status === "completed" || status === "failed" || status === "stopped";
 }
 
@@ -1381,6 +1389,15 @@ export class SubagentRuntime {
         ],
         allowExplore,
       });
+      if (!nested) {
+        // Snapshot the launch before asynchronous setup can outlive the parent.
+        record.archivedChild = await createArchivedChild(
+          getAgentDir(),
+          record.cwd,
+          input.ctx.sessionManager,
+          { id: record.id, type: input.type, description: record.description },
+        ).catch(() => undefined);
+      }
       const resources = await createChildResourceLoader({
         cwd: record.cwd,
         instructions,
@@ -1390,7 +1407,8 @@ export class SubagentRuntime {
       const createSessionOptions = {
         cwd: record.cwd,
         model,
-        sessionManager: SessionManager.inMemory(record.cwd),
+        sessionManager:
+          record.archivedChild ?? SessionManager.inMemory(record.cwd),
         ...(record.thinking === undefined
           ? {}
           : { thinkingLevel: record.thinking }),
@@ -1997,10 +2015,21 @@ export class SubagentRuntime {
       });
       if (session) {
         await this.#disposeSession(session, record);
+        if (record.archivedChild && isTerminal(record.status)) {
+          try {
+            record.historyReference = settleArchivedChild(
+              record.archivedChild,
+              record.status,
+            );
+          } catch {
+            // A missing archive must not prevent terminal result delivery.
+          }
+        }
         if (record.session === session) {
           record.session = undefined;
         }
       }
+      record.archivedChild = undefined;
       record.cleanupComplete = true;
       const finalSnapshot = projectSnapshot(record);
       record.retainedInspection = immutableInspection({

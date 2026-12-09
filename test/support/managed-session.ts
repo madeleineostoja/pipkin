@@ -115,7 +115,7 @@ export async function createManagedSessionHarness(
       modelRuntime,
       settingsManager,
       resourceLoader,
-      sessionManager: SessionManager.inMemory(cwd),
+      sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
       noTools: "builtin",
     });
     sessions.push(created.session);

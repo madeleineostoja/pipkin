@@ -15,9 +15,10 @@ The root manifest loads one complete bundle:
 7. LSP
 8. Processes
 9. Subagents
-10. Web Fetch
-11. Headless Browser
-12. Papercuts
+10. History
+11. Web Fetch
+12. Headless Browser
+13. Papercuts
 
 Order is a runtime contract. Sandbox and Readonly form the safety prefix. Processes follows LSP and precedes Subagents. Headless Browser follows Web Fetch and owns isolated rendered-page state. Papercuts follows Headless Browser.
 
@@ -35,14 +36,16 @@ Generic modules used by at least two features live in `src/lib/`. There is no ba
 
 Cross-feature coupling is explicit, narrow, typed, and producer-owned.
 
-| Capability                 | Owner          | Consumers            | Purpose                                                                           |
-| -------------------------- | -------------- | -------------------- | --------------------------------------------------------------------------------- |
-| `#sandbox/runtime`         | Sandbox        | Subagents            | Snapshot Sandbox state and requested child write mode at child creation           |
-| `#sandbox/bash`            | Sandbox        | Processes            | Start a managed execution lease without exposing Sandbox state or child processes |
-| `#context/retained-output` | Context        | Sandbox, Processes   | Reserve and commit immutable execution evidence; authorize retrieval              |
-| `#ui/activity`             | UI             | Processes, Subagents | Publish bounded source-qualified live activity                                    |
-| `#ui/status`               | UI             | Status producers     | Publish immediate footer status without transferring producer ownership           |
-| `#lib/ui/*`                | Shared library | UI consumers         | Reuse concrete presentation helpers                                               |
+| Capability                   | Owner          | Consumers            | Purpose                                                                           |
+| ---------------------------- | -------------- | -------------------- | --------------------------------------------------------------------------------- |
+| `#sandbox/runtime`           | Sandbox        | Subagents            | Snapshot Sandbox state and requested child write mode at child creation           |
+| `#sandbox/bash`              | Sandbox        | Processes            | Start a managed execution lease without exposing Sandbox state or child processes |
+| `#context/retained-output`   | Context        | Sandbox, Processes   | Reserve and commit immutable execution evidence; authorize retrieval              |
+| `#context/historical-output` | Context        | History              | Verify and select a capture linked by an eligible historical branch               |
+| `#subagents/archive`         | Subagents      | History              | Locate native child files and validate launch and settlement provenance           |
+| `#ui/activity`               | UI             | Processes, Subagents | Publish bounded source-qualified live activity                                    |
+| `#ui/status`                 | UI             | Status producers     | Publish immediate footer status without transferring producer ownership           |
+| `#lib/ui/*`                  | Shared library | UI consumers         | Reuse concrete presentation helpers                                               |
 
 Consumers never import another feature's registration root. A new mapping requires a real consumer, an acyclic dependency, a narrow producer-owned type, a `package.json#imports` declaration, Pi Jiti/Vitest/TypeScript resolution coverage, and updates to this guide and `AGENTS.md`.
 
@@ -56,7 +59,7 @@ Native Pi exclusively owns MCP, including `/mcp` in unconfigured sessions, nativ
 
 LSP registers nine `lsp_*` operations with closed inputs and schema-matched structured results, not a dispatcher alias. Registration/projection belongs to `lsp/tool.ts` and `lsp/contracts.ts`; normalization, document synchronization, protocol cancellation, workspace/server routing, and the shared lazy pool remain single runtime owners. No operation registers background diagnostic delivery or on-save checks. [Workflow tools](features/workflow-tools.md#lsp) owns coordinates, freshness, limits, and error codes.
 
-A small decision-shaping public core is directly declared; specialist and follow-up operations are deferred and callable through native codemode, with useful namespaces (`execution`, `lsp`, `headless_browser`, `web`, `agents`, `papercuts`). Private `explore` is directly declared only in authorized worker sessions. User-enabled native tools remain intact. Native callable-catalogue filtering, not discovery or annotation hints, is the authorization boundary. The CLI supplies native factories; SDK hosts explicitly supply them and bind extensions. [Configuration](configuration.md#native-discovery) owns the exact public exposure inventory, parent settings, diagnostic delivery, and the current slow-startup limitation.
+A small decision-shaping public core is directly declared; specialist and follow-up operations are deferred and callable through native codemode, with useful namespaces (`execution`, `lsp`, `headless_browser`, `web`, `agents`, `history`, `papercuts`). Private `explore` is directly declared only in authorized worker sessions. User-enabled native tools remain intact. Native callable-catalogue filtering, not discovery or annotation hints, is the authorization boundary. The CLI supplies native factories; SDK hosts explicitly supply them and bind extensions. [Configuration](configuration.md#native-discovery) owns the exact public exposure inventory, parent settings, diagnostic delivery, and the current slow-startup limitation.
 
 ## Separate loaders and explicit coordination
 
@@ -69,7 +72,7 @@ Stateful cross-entrypoint coordination uses an explicit host identity:
 - Subagents' coordinator and Sandbox's child-mode handoff are keyed by Pi's event bus.
 - Sandbox installs its managed-execution lease binding only after constructing the session runtime and revokes it during shutdown.
 - Context installs an event-bus-keyed output-scope binding at session start. Producers freeze scope/branch/source identity before dispatch and retain issued handles across binding revocation. Context imports no producer; the former Context-to-Sandbox edge is absent.
-- Each child receives a distinct event bus, in-memory session, full ordered bundle, and isolated extension state, including an ephemeral Context output scope. The SDK allowlist constrains the callable surface, including inherited native codemode and tool search. Subagents binds the worker's selected MCP tools to the parent’s live Pi tool catalogue instead of starting another native manager, so resource access uses the parent’s effective server state. Pi owns loading, authentication and transport. Public agent controls and MCP management commands are unavailable to workers.
+- Each child receives a distinct event bus, full ordered bundle, and isolated extension state. Eligible top-level children have native saved sessions and durable Context output scopes; other children remain in-memory. History discovers the source-owned child archive independently and does not participate in child lifecycle. The SDK allowlist constrains the callable surface, including inherited native codemode and tool search. Subagents binds the worker's selected MCP tools to the parent’s live Pi tool catalogue instead of starting another native manager, so resource access uses the parent’s effective server state. Pi owns loading, authentication and transport. Public agent controls and MCP management commands are unavailable to workers.
 - Child Sandbox policy is a spawn-time snapshot, not live synchronization.
 
 On enabled macOS sessions, repository-read-only children deny source and Git writes after dynamic Seatbelt allows, while exempting discovered package `node_modules` trees as disposable Bash runtime state and validated configured generated roots. Direct `write` and `edit` may use only canonical temporary roots and those configured generated roots, never tracked source, Git, or global Pi/Pipkin configuration. Linux has no kernel enforcement. This is trusted-agent accidental-write protection, not hostile-code isolation.

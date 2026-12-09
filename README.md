@@ -48,12 +48,13 @@ All three model presets are required for the complete model-powered feature set.
 ### Agents and research
 
 - **Explore** maps unfamiliar code; **Review** independently assesses a concrete artifact. Both run through `agent_start`, remain recoverable with `agent_list`, and are visible through `/agents`.
+- **Project History** lets the main agent find previous conversations and inspect saved Explore/Review evidence across worktrees without restarting the original agent.
 - Research uses user-configured native documentation MCP, existing `gh` authentication, and `npm search --json`; Pipkin has no research credential abstraction.
 - **Web Fetch** retrieves bounded, structured readable content from one public URL without authentication or page JavaScript, and contains noisy extractor console output.
 - **Headless Browser** lazily opens a separate browser session with a valid locale for local applications, page state, visual evidence, and navigation.
 - **LSP** provides read-only definitions, references, symbols, types, hover information, and diagnostics for supported languages.
 
-[Agents →](docs/features/agents.md) · [Native research setup →](docs/configuration.md#native-research-setup) · [Web Fetch →](docs/features/web-fetch.md) · [Headless Browser →](docs/features/browser.md) · [Workflow tools →](docs/features/workflow-tools.md)
+[Agents →](docs/features/agents.md) · [Project History →](docs/features/history.md) · [Native research setup →](docs/configuration.md#native-research-setup) · [Web Fetch →](docs/features/web-fetch.md) · [Headless Browser →](docs/features/browser.md) · [Workflow tools →](docs/features/workflow-tools.md)
 
 ### Native external capabilities
 
@@ -78,6 +79,7 @@ Native Pi owns MCP configuration, authentication, discovery, and `/mcp`, includi
 | `/sandbox [on\|off]`  | Inspect or change Sandbox mode for the current session                    |
 | `/readonly [on\|off]` | Inspect or change confirmation for `edit` and `write`                     |
 | `/processes`          | Inspect and stop current-session managed processes                        |
+| `/history`            | Report project History storage or rebuild its index                       |
 | `/agents`             | Inspect activity/results, guide, or stop public agents                    |
 | `/papercuts`          | Browse, discuss one finding with the agent, close, and clean up Papercuts |
 
@@ -109,6 +111,7 @@ These tools are called by the agent rather than typed as slash commands. A small
 | `agent_inspect`                                                                  | Immediately inspect state and optional partial progress                             |
 | `agent_wait`                                                                     | Join through cleanup without stopping work on waiter timeout/cancellation           |
 | `agent_steer`                                                                    | Report actual queued or handled guidance delivery                                   |
+| `history_search`, `history_read`                                                 | Find earlier work and open branch-local evidence                                    |
 | `agent_stop`                                                                     | Stop owned public work and join cleanup                                             |
 | `web_fetch`                                                                      | Retrieve bounded readable content from one public URL                               |
 | [Headless Browser observations](docs/features/browser.md#observation-operations) | Inspect isolated rendered pages and forward native images                           |
@@ -130,6 +133,7 @@ Explore and Review share the invoking working tree. MCP access is not remote rea
 - [Safety](docs/features/safety.md)
 - [Context](docs/features/context.md)
 - [Agents](docs/features/agents.md)
+- [Project History](docs/features/history.md)
 
 - [Native research setup](docs/configuration.md#native-research-setup)
 - [Web Fetch](docs/features/web-fetch.md)

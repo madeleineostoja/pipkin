@@ -116,6 +116,7 @@ const AgentSchema = Type.Object(
     startedAt: Type.Optional(Type.String()),
     endedAt: Type.Optional(Type.String()),
     cleanup: Type.Enum(["pending", "complete"], { type: "string" }),
+    historyReference: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
 );
@@ -206,6 +207,9 @@ function safeAgent(snapshot: RuntimeSnapshot): Agent {
       ? { endedAt: snapshot.timestamps.completedAt }
       : {}),
     cleanup: snapshot.cleanupComplete ? "complete" : "pending",
+    ...(snapshot.historyReference
+      ? { historyReference: snapshot.historyReference }
+      : {}),
   };
 }
 function response(value: PublicSubagentResult): Result {

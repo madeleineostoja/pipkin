@@ -8,6 +8,7 @@ export const expectedExtensions = [
   "./src/extensions/lsp/index.ts",
   "./src/extensions/processes/index.ts",
   "./src/extensions/subagents/index.ts",
+  "./src/extensions/history/index.ts",
   "./src/extensions/web/index.ts",
   "./src/extensions/browser/index.ts",
   "./src/extensions/papercuts/index.ts",
@@ -35,6 +36,8 @@ export const expectedTools = {
   agent_inspect: "subagents",
   agent_stop: "subagents",
   agent_steer: "subagents",
+  history_search: "history",
+  history_read: "history",
   web_fetch: "web",
   headless_browser_snapshot: "browser",
   headless_browser_screenshot: "browser",
@@ -77,6 +80,7 @@ export const expectedCommands = {
   readonly: "readonly",
   processes: "processes",
   agents: "subagents",
+  history: "history",
   papercuts: "papercuts",
 };
 export const privateExposures = {

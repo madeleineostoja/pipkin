@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   open,
@@ -35,6 +36,15 @@ export async function gitCommonDir(cwd: string): Promise<string> {
     { cwd },
   );
   return stdout.trim();
+}
+
+export async function gitProjectKey(cwd: string): Promise<string | undefined> {
+  try {
+    const canonical = await realpath(await gitCommonDir(cwd));
+    return createHash("sha256").update(canonical).digest("hex");
+  } catch {
+    return undefined;
+  }
 }
 
 export async function gitWorktreeRoot(cwd: string): Promise<string> {

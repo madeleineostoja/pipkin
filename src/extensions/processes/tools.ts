@@ -6,6 +6,7 @@ import {
   PageParams,
   PageFields,
   RetentionFields,
+  recordProcessOutputDelivery,
   boundedPreview,
   metadataPreview,
   type Retention,
@@ -367,7 +368,7 @@ export function registerProcessTools(
       outputSchema: ResultSchema,
       renderCall: toolCallRenderer({ name, pending: "Inspecting process…" }),
       renderResult: renderProcessResult,
-      async execute(_id, params, signal, _update, ctx) {
+      async execute(toolCallId, params, signal, _update, ctx) {
         try {
           runtime().assertOwned(params.id, ctx);
           const result =
@@ -382,6 +383,7 @@ export function registerProcessTools(
                     : undefined,
                   signal,
                 );
+          recordProcessOutputDelivery(pi, name, toolCallId, result.retention);
           return snapshotResult(result, params.presentation);
         } catch (error) {
           return failure(error);

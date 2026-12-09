@@ -11,6 +11,7 @@ const features = [
   "lsp",
   "processes",
   "subagents",
+  "history",
   "web",
   "browser",
   "papercuts",

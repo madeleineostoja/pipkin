@@ -62,15 +62,15 @@ A completed agent’s Result is a separate scrollable Markdown page containing i
 
 The shared live Activity projection removes settled rows immediately. It keeps descriptions and elapsed time visible when collapsed; nested exploration and context/usage/cost appear on expansion. See the [Activity presentation contract](interface-and-personality.md#ui) for limits and ownership exclusions.
 
-Child sessions are in-memory and do not appear in `/resume`.
+Children do not appear in `/resume`. Eligible settled top-level runs include an optional `historyReference` for read-only investigation archives. [Project History](history.md#child-investigations) owns archive eligibility, retrieval, and cleanup.
 
 When a worker settles, including on failure or stop, Pipkin records its available model usage on the parent session’s active branch. Public agents and nested Explore each contribute their own usage once. The footer and Pi’s `/session` include these records without adding worker messages to the parent transcript or model context. Tool and summary usage with no model attribution appears as `pipkin/unattributed`.
 
 ## Worker capabilities and restrictions
 
-Workers load the full ordered bundle and inherit native codemode and tool search only when active in the parent. Each child has its own event bus, Headless Browser, Processes, and ephemeral Context output scope. A child can list/read its own captures, not sibling or parent captures. There is no worker-output archive after settlement; return important evidence as part of the final answer.
+Workers load the full ordered bundle and inherit native codemode and tool search only when active in the parent. Each child has its own event bus, Headless Browser, Processes, and Context output scope. A child can list/read its own captures, not sibling or parent captures.
 
-The SDK allowlist filters the actual callable catalogue, including deferred and late registrations. Children inherit the parent’s callable tools at start, minus direct `edit` and `write`, the six public agent controls, and `papercut_close`. Explore and Review can record qualifying incidental friction through `papercut_record`.
+The SDK allowlist filters the actual callable catalogue, including deferred and late registrations. Children inherit the parent’s callable tools at start, minus direct `edit` and `write`, the six public agent controls, the History tools, and `papercut_close`. Explore and Review can record qualifying incidental friction through `papercut_record`.
 
 Review also receives the private synchronous `explore({question,breadth?})` tool. It uses the low preset and accepts `quick`, `medium` (default), or `very thorough`. Explore cannot delegate recursively. The nested call returns bounded research text and terminal status. If it fails or stops, any partial progress is explicitly marked; parent cancellation and sustained inactivity stop the nested child.
 

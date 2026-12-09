@@ -18,6 +18,8 @@ const excludedFromWorkers = new Set([
   "agent_steer",
   "agent_stop",
   "papercut_close",
+  "history_search",
+  "history_read",
   "edit",
   "write",
 ]);
