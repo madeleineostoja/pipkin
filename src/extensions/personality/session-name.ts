@@ -1,8 +1,5 @@
 import type { UserMessage } from "@earendil-works/pi-ai";
-import type {
-  EventBus,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   collectPersonalityContext,
   type PersonalityContext,
@@ -10,11 +7,7 @@ import {
 import { completeText } from "#lib/complete";
 import type { ModelPreset } from "#lib/config";
 import { parseModelRef } from "#lib/model-ref";
-import {
-  buildImplementTitlePrompt,
-  buildTitlePrompt,
-  sanitizeTitle,
-} from "./utils.js";
+import { buildTitlePrompt, sanitizeTitle } from "./utils.js";
 
 export type SessionNameOptions = {
   utility: ModelPreset | undefined;
@@ -22,31 +15,10 @@ export type SessionNameOptions = {
   configPath: string;
 };
 
-type OrdinaryNamingInput = {
-  kind: "ordinary";
+type NamingInput = {
   promptText: string | readonly string[];
   context?: PersonalityContext;
 };
-
-type ImplementNamingInput = {
-  kind: "implement";
-  planExcerpt: string;
-  context?: PersonalityContext;
-};
-
-export const IMPLEMENT_NAMING_CLAIM_CHANNEL =
-  "pipkin:personality:implement-naming-claim";
-
-export function claimImplementNaming(host: EventBus): void {
-  host.emit(IMPLEMENT_NAMING_CLAIM_CHANNEL, undefined);
-}
-
-export function onImplementNamingClaim(
-  host: EventBus,
-  listener: () => void,
-): () => void {
-  return host.on(IMPLEMENT_NAMING_CLAIM_CHANNEL, listener);
-}
 
 export type SessionNameResult =
   | { outcome: "success"; title: string }
@@ -58,43 +30,36 @@ export type SessionNameResult =
 export async function generateSessionName(
   ctx: ExtensionContext,
   { utility, utilityIssue, configPath }: SessionNameOptions,
-  input: OrdinaryNamingInput | ImplementNamingInput,
+  input: NamingInput,
   signal: AbortSignal,
 ): Promise<SessionNameResult> {
   const fallback = fallbackTitle(input);
   if (signal.aborted) {
     return { outcome: "aborted" };
   }
-  if (input.kind === "implement" && !input.planExcerpt.trim()) {
-    return { outcome: "success", title: fallback! };
-  }
-
   try {
     if (!utility) {
-      return fallback
-        ? { outcome: "success", title: fallback }
-        : {
-            outcome: "preflight-failure",
-            message: `Pipkin config ${configPath}: utility preset ${utilityIssue ?? "is unavailable"}.`,
-          };
+      if (fallback) {
+        return { outcome: "success", title: fallback };
+      }
+      return {
+        outcome: "preflight-failure",
+        message: `Pipkin config ${configPath}: utility preset ${utilityIssue ?? "is unavailable"}.`,
+      };
     }
-
     const parsed = parseModelRef(utility.model);
     if (!parsed) {
-      return withImplementFallback(
-        input,
-        fallback,
-        `Pipkin config ${configPath}: utility preset is invalid.`,
-      );
+      return {
+        outcome: "preflight-failure",
+        message: `Pipkin config ${configPath}: utility preset is invalid.`,
+      };
     }
-
     const model = ctx.modelRegistry.find(parsed.provider, parsed.id);
     if (!model) {
-      return withImplementFallback(
-        input,
-        fallback,
-        `Model not found: ${utility.model}`,
-      );
+      return {
+        outcome: "preflight-failure",
+        message: `Model not found: ${utility.model}`,
+      };
     }
 
     const context =
@@ -105,7 +70,10 @@ export async function generateSessionName(
     if (signal.aborted) {
       return { outcome: "aborted" };
     }
-    const { systemPrompt, userText } = titlePrompt({ ...input, context });
+    const { systemPrompt, userText } = buildTitlePrompt(
+      input.promptText,
+      context,
+    );
     const userMessage: UserMessage = {
       role: "user",
       content: [{ type: "text", text: userText }],
@@ -123,12 +91,10 @@ export async function generateSessionName(
         return { outcome: "aborted" };
       }
       if (result.reason === "error") {
-        return input.kind === "implement" && fallback
-          ? { outcome: "success", title: fallback }
-          : {
-              outcome: "unknown-error",
-              message: result.message || "Provider returned an error",
-            };
+        return {
+          outcome: "unknown-error",
+          message: result.message || "Provider returned an error",
+        };
       }
       if (fallback) {
         return { outcome: "success", title: fallback };
@@ -144,10 +110,7 @@ export async function generateSessionName(
     }
 
     const title = sanitizeTitle(result.text);
-    if (
-      !title ||
-      (input.kind === "implement" && !/^Implement(?:\s|$)/.test(title))
-    ) {
+    if (!title) {
       return fallback
         ? { outcome: "success", title: fallback }
         : { outcome: "invalid-output", raw: result.text };
@@ -155,34 +118,11 @@ export async function generateSessionName(
     return { outcome: "success", title };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return input.kind === "implement" && fallback
-      ? { outcome: "success", title: fallback }
-      : { outcome: "unknown-error", message };
+    return { outcome: "unknown-error", message };
   }
 }
 
-function withImplementFallback(
-  input: OrdinaryNamingInput | ImplementNamingInput,
-  fallback: string | null,
-  message: string,
-): SessionNameResult {
-  return input.kind === "implement" && fallback
-    ? { outcome: "success", title: fallback }
-    : { outcome: "preflight-failure", message };
-}
-
-function titlePrompt(input: OrdinaryNamingInput | ImplementNamingInput) {
-  return input.kind === "ordinary"
-    ? buildTitlePrompt(input.promptText, input.context)
-    : buildImplementTitlePrompt(input.planExcerpt, input.context);
-}
-
-function fallbackTitle(
-  input: OrdinaryNamingInput | ImplementNamingInput,
-): string | null {
-  if (input.kind === "implement") {
-    return "Implement run";
-  }
+function fallbackTitle(input: NamingInput): string | null {
   const prompt = (
     Array.isArray(input.promptText) ? input.promptText : [input.promptText]
   )

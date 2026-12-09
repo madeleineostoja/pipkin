@@ -11,7 +11,8 @@ export const COMPACTION_FAILURE_ENTRY_TYPE =
 
 export type NativeCompactionFailureEntry = {
   reason: string;
-  outcome: NativeFailureOutcome;
+  // Historical entries can record a fallback Pipkin no longer selects.
+  outcome: NativeFailureOutcome | "models-low";
 };
 
 export type TerminalCompactionFailureEntry = {
@@ -122,7 +123,7 @@ function failureSummary(data: CompactionFailureEntry): string {
   return `Native compaction failed: ${data.reason}. ${outcomeText(data.outcome)}`;
 }
 
-function outcomeText(outcome: NativeFailureOutcome): string {
+function outcomeText(outcome: NativeCompactionFailureEntry["outcome"]): string {
   switch (outcome) {
     case "models-low":
       return "Using the models.low textual fallback.";

@@ -50,7 +50,7 @@ function emptyGlobalConfig(): ConfigSnapshot {
     path: "/agent/pipkin/config.json",
     config: {
       models: {},
-      implement: { workerConcurrency: 3 },
+
       sandbox: { writable: [] },
     },
     issues: [],

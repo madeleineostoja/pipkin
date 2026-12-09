@@ -21,48 +21,6 @@ function snapshot(overrides: Partial<RuntimeSnapshot> = {}): RuntimeSnapshot {
 }
 
 describe("/agents non-TUI projection", () => {
-  it("summarizes active Implement agents above public agents", () => {
-    const implementOwner = {
-      kind: "pipkin:implement" as const,
-      runId: "run",
-      role: "reviewer" as const,
-    };
-    const runtime = {
-      snapshots: () => [
-        snapshot({ owner: implementOwner }),
-        snapshot({
-          id: "nested",
-          key: "nested",
-          owner: {
-            kind: "nested",
-            parentId: "agent-1",
-            tool: "explore",
-            parentOwner: implementOwner,
-          },
-        }),
-        snapshot({ id: "done", key: "done", status: "completed" }),
-      ],
-    } as unknown as SubagentRuntime;
-
-    expect(staticAgentsProjection(runtime)).toBe(
-      "Implement · 2 active agents\n\n✓ Worker · inspect a focused task",
-    );
-  });
-
-  it("shows a public-agent empty state beneath active Implement context", () => {
-    const runtime = {
-      snapshots: () => [
-        snapshot({
-          owner: { kind: "pipkin:implement", runId: "run", role: "reviewer" },
-        }),
-      ],
-    } as unknown as SubagentRuntime;
-
-    expect(staticAgentsProjection(runtime)).toBe(
-      "Implement · 1 active agent\n\nNo public agents.",
-    );
-  });
-
   it("keeps live agents visible ahead of bounded retained history", () => {
     const runtime = {
       snapshots: () => [

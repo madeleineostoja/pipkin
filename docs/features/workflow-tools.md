@@ -108,13 +108,3 @@ A repository and linked worktrees share one leased registry in the canonical pri
 ```
 
 The paths are excluded through common Git `info/exclude`, not committed `.gitignore`. Repository-preserving workers may write only this controlled personal metadata; it grants no source, Git, or orchestration authority.
-
-## BTW
-
-`/btw` asks one ephemeral side question without adding it to the main transcript:
-
-```text
-/btw Why did we choose a file lease here?
-```
-
-The disposable panel answers from readable canonical context without tools. Use Explore when the side task needs tools. See [BTW side questions](interface-and-personality.md#btw-side-questions) for cancellation, promotion, model defaults and opaque-history limits.

@@ -64,8 +64,6 @@ const originSchema = z
       .regex(/^[a-f0-9]{64}$/)
       .nullable(),
     ephemeral: z.boolean(),
-    parentScopeId: id.optional(),
-    attemptId: identity.optional(),
   })
   .strict();
 const sourceSchema = z
@@ -119,7 +117,6 @@ export type CaptureData = {
 };
 export type OutputHost = ExtensionAPI["events"];
 const LOOKUP = "pipkin:context:output-lookup";
-const CHILD = "pipkin:context:output-child";
 
 export function boundedPreview(
   value: string,
@@ -230,7 +227,6 @@ export class OutputScope {
   readonly origin: z.infer<typeof originSchema>;
   #closed = false;
   #disposed = false;
-  #holders = 0;
   #captures = 0;
   #drainers = new Set<() => void>();
   constructor(
@@ -272,7 +268,7 @@ export class OutputScope {
     origin: OutputRecord["origin"],
     source: CaptureSource,
   ): CaptureHandle {
-    const release = this.hold("capture");
+    const release = this.holdCapture();
     let finished = false;
     return {
       origin,
@@ -479,48 +475,13 @@ export class OutputScope {
       truncated: false,
     };
   }
-  promotionLease(): PromotionLease {
-    if (this.#closed) {
-      throw new Error("Context: output admission is closed");
-    }
-    const release = this.hold("promotion");
-    let released = false;
-    return {
-      export: (reference) => {
-        if (released) {
-          throw new Error("Context: promotion lease released");
-        }
-        const record = this.load(reference);
-        if (
-          !record ||
-          record.origin.scopeId !== this.origin.scopeId ||
-          record.origin.attemptId !== this.origin.attemptId
-        ) {
-          throw new Error("Context: output not found");
-        }
-        return record;
-      },
-      release: () => {
-        if (!released) {
-          released = true;
-          release();
-        }
-      },
-    };
-  }
-  private hold(kind: "capture" | "promotion"): () => void {
+  private holdCapture(): () => void {
     if (this.#disposed) {
       throw new Error("Context: output scope disposed");
     }
-    this.#holders++;
-    if (kind === "capture") {
-      this.#captures++;
-    }
+    this.#captures++;
     return () => {
-      this.#holders--;
-      if (kind === "capture") {
-        this.#captures--;
-      }
+      this.#captures--;
       this.cleanup();
     };
   }
@@ -544,7 +505,7 @@ export class OutputScope {
       }
       this.#drainers.clear();
     }
-    if (this.#holders !== 0) {
+    if (this.#captures !== 0) {
       return;
     }
     if (this.#disposed && this.origin.ephemeral) {
@@ -562,10 +523,6 @@ export type CaptureHandle = Readonly<{
   snapshot: (data: CaptureData) => Promise<Retention>;
   release: () => void;
 }>;
-export type PromotionLease = {
-  export: (reference: string) => OutputRecord;
-  release: () => void;
-};
 export function validatePage(offset: number, limit: number): void {
   if (
     !Number.isSafeInteger(offset) ||
@@ -580,11 +537,10 @@ export function validatePage(offset: number, limit: number): void {
 export function createOutputScope(
   root: string,
   ctx: ExtensionContext,
-  provenance?: { parentScopeId: string; attemptId: string },
 ): OutputScope {
   const sessionId = ctx.sessionManager.getSessionId();
   const sessionFile = ctx.sessionManager.getSessionFile() ?? null;
-  const ephemeral = sessionFile === null || provenance !== undefined;
+  const ephemeral = sessionFile === null;
   const scopeId = ephemeral
     ? randomUUID()
     : createHash("sha256")
@@ -597,7 +553,6 @@ export function createOutputScope(
     anchor: null,
     anchorFingerprint: null,
     ephemeral,
-    ...provenance,
   });
 }
 export function bindOutputScope(
@@ -626,59 +581,4 @@ export function reserveOutput(
   source: CaptureSource,
 ): CaptureHandle {
   return outputScope(host).reserve(ctx, source);
-}
-export function prepareOutputChild(
-  parent: OutputScope,
-  childHost: OutputHost,
-  attemptId: string,
-): { takeLease: () => PromotionLease; dispose: () => void } {
-  identity.parse(attemptId);
-  const parentLease = parent.promotionLease();
-  let child: OutputScope | undefined;
-  let lease: PromotionLease | undefined;
-  const off = childHost.on(CHILD, (value) => {
-    const request = value as {
-      ctx: ExtensionContext;
-      resolve: (scope: OutputScope) => void;
-    };
-    child ??= createOutputScope(parent.root, request.ctx, {
-      parentScopeId: parent.origin.scopeId,
-      attemptId,
-    });
-    lease ??= child.promotionLease();
-    request.resolve(child);
-  });
-  return {
-    takeLease: () => {
-      if (!lease) {
-        throw new Error("Context: child not initialized");
-      }
-      return lease;
-    },
-    dispose: () => {
-      off();
-      try {
-        lease?.release();
-      } finally {
-        try {
-          child?.release();
-        } finally {
-          parentLease.release();
-        }
-      }
-    },
-  };
-}
-export function inheritedOutputScope(
-  host: OutputHost,
-  ctx: ExtensionContext,
-): OutputScope | undefined {
-  let scope: OutputScope | undefined;
-  host.emit(CHILD, {
-    ctx,
-    resolve: (value: OutputScope) => {
-      scope ??= value;
-    },
-  });
-  return scope;
 }

@@ -2,7 +2,12 @@ import type {
   AgentSession,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
+import {
+  DEFAULT_MAX_BYTES,
+  getAgentDir,
+} from "@earendil-works/pi-coding-agent";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Value } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
 import { registerPublicAgentTools } from "./public-tools.js";
@@ -76,6 +81,51 @@ function setup() {
 }
 
 describe("public agent lifecycle", () => {
+  it("starts without a role file and reads custom instructions on the next launch", async () => {
+    const f = setup();
+    const path = join(getAgentDir(), "pipkin", "agents", "explore.md");
+    const original = readFileSync(path);
+    const appendedInstructions = () => {
+      const [options] = f.createSession.mock.calls.at(-1) as unknown as [
+        { resourceLoader: { getAppendSystemPrompt(): string[] } },
+      ];
+      return options.resourceLoader.getAppendSystemPrompt();
+    };
+    try {
+      rmSync(path);
+      const first = await f.call("agent_start", {
+        type: "Explore",
+        prompt: "map",
+      });
+      expect(first).toMatchObject({ ok: true });
+      f.prompt.resolve();
+      f.cleanup.resolve();
+      expect(await f.call("agent_wait", { id: first.agent.id })).toMatchObject({
+        ok: true,
+      });
+      expect(appendedInstructions().join("\n")).toContain(
+        "Leave the checkout and external services unchanged.",
+      );
+      expect(appendedInstructions()).not.toContain(
+        "Explore fixture instructions",
+      );
+
+      writeFileSync(path, "Edited Explore instructions");
+      const second = await f.call("agent_start", {
+        type: "Explore",
+        prompt: "map again",
+      });
+      expect(await f.call("agent_wait", { id: second.agent.id })).toMatchObject(
+        { ok: true },
+      );
+      expect(appendedInstructions()).toContain("Edited Explore instructions");
+    } finally {
+      writeFileSync(path, original);
+      f.prompt.resolve();
+      f.cleanup.resolve();
+      await f.runtime.dispose();
+    }
+  });
   it("bounds final text and discloses truncation instead of returning an unbounded child answer", async () => {
     const f = setup();
     f.child.getLastAssistantText = () => "😀\n".repeat(20_000);
@@ -89,7 +139,7 @@ describe("public agent lifecycle", () => {
       DEFAULT_MAX_BYTES,
     );
   });
-  it("recovers a lost script ID without prompts or private workers, and retrieves final output only after cleanup", async () => {
+  it("recovers a lost script ID without prompts or nested workers, and retrieves final output only after cleanup", async () => {
     const f = setup();
     expect([...f.tools.keys()].sort()).toEqual([
       "agent_inspect",
@@ -101,7 +151,7 @@ describe("public agent lifecycle", () => {
     ]);
     await f.call("agent_start", { type: "Explore", prompt: "PRIVATE PROMPT" });
     const privateJob = f.runtime.queue({
-      owner: { kind: "pipkin:implement", runId: "r", role: "implementer" },
+      owner: { kind: "nested", parentId: "review-0", tool: "explore" },
       type: "Review",
       description: "private",
       cwd: "/workspace",

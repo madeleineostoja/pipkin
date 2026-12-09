@@ -30,11 +30,9 @@
       "./src/extensions/lsp/index.ts",
       "./src/extensions/processes/index.ts",
       "./src/extensions/subagents/index.ts",
-      "./src/extensions/implement/index.ts",
       "./src/extensions/web/index.ts",
       "./src/extensions/browser/index.ts",
-      "./src/extensions/papercuts/index.ts",
-      "./src/extensions/btw/index.ts"
+      "./src/extensions/papercuts/index.ts"
     ]
   },
   "imports": {
@@ -44,9 +42,6 @@
     "#sandbox/runtime": "./src/extensions/sandbox/runtime.ts",
     "#sandbox/bash": "./src/extensions/sandbox/bash-capability.ts",
     "#context/retained-output": "./src/extensions/context/retained-output.ts",
-    "#subagents/runtime": "./src/extensions/subagents/runtime.ts",
-    "#subagents/completion": "./src/extensions/subagents/managed-completion.ts",
-    "#personality/session-name": "./src/extensions/personality/session-name.ts",
     "#test/*": "./test/support/*.ts"
   },
   "scripts": {
@@ -65,7 +60,6 @@
     "fs-native-extensions": "^1.5.0",
     "ipaddr.js": "^2.5.0",
     "linkedom": "^0.18.13",
-    "p-queue": "^9.3.3",
     "playwright-core": "^1.62.0",
     "svelte-language-server": "0.17.19",
     "typescript": "5.7.3",

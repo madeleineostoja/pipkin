@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  buildImplementTitlePrompt,
-  buildTitlePrompt,
-  sanitizeTitle,
-} from "./title.js";
+import { buildTitlePrompt, sanitizeTitle } from "./title.js";
 
 describe("sanitizeTitle", () => {
   it("normalizes model output into a single title", () => {
@@ -52,21 +48,5 @@ describe("buildTitlePrompt", () => {
     expect(result.userText).toContain(
       "Prompt 2:\nThe auto-name extension uses the second prompt",
     );
-  });
-
-  it("requires an Implement-prefixed title for active runs", () => {
-    const result = buildImplementTitlePrompt(
-      "# Managed processes\n\n- [ ] Add tests",
-    );
-
-    expect(result.systemPrompt).toContain("active Pipkin Implement run");
-    expect(result.systemPrompt).toContain("beginning with Implement");
-    expect(result.userText).toContain("# Managed processes");
-    expect(result.userText).toContain(
-      "usually 3\u20136 words after \u201cImplement\u201d",
-    );
-    expect(result.userText).toContain("complete, natural phrase");
-    expect(result.userText).toContain("root plan excerpt is authoritative");
-    expect(result.userText).toContain("Git activity alone never justifies it");
   });
 });

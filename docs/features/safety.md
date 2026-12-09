@@ -46,13 +46,7 @@ Sandbox owns the single model `bash` operation and current-host managed foregrou
 
 ## Child-session snapshots
 
-| Child role                                                     | Requested mode on enabled macOS |
-| -------------------------------------------------------------- | ------------------------------- |
-| Explore, Review, nested Explore                                | Repository read-only            |
-| Implement planner and reviewers                                | Repository read-only            |
-| Implement implementation, revision, reconciliation, and repair | Workspace write                 |
-
-Public subagents share the invoking working tree. Implement workers instead receive owned disposable worktrees. Turning Sandbox off affects only children created afterward.
+Explore, Review, and nested Explore share the invoking working tree and request repository-read-only mode. Turning Sandbox off affects only children created afterward.
 
 ## Managed-process safety
 
@@ -72,7 +66,7 @@ Workspace-write Sandbox mode still permits broad reads, unrestricted networking,
 - remote mutations or inherited credentials;
 - hostile repository code.
 
-Web Fetch separately validates public targets, but browser resolution after host validation leaves a DNS-rebinding window. Its requests and temporary artifacts are outside Sandbox and Readonly mediation. Browser likewise owns its Chromium process and network activity outside those controls. Browser validates only model-requested top-level credential-free HTTP(S) URLs; redirects, subresources, and loaded pages can still reach private services.
+Web Fetch separately validates public targets, but browser resolution after host validation leaves a DNS-rebinding window. Its requests and temporary artifacts are outside Sandbox and Readonly mediation. Headless Browser likewise owns its Chromium process and network activity outside those controls. Headless Browser validates only model-requested top-level credential-free HTTP(S) URLs; redirects, subresources, and loaded pages can still reach private services.
 
 Use a devcontainer, VM, remote sandbox, or equivalent external boundary for hostile or unattended work.
 

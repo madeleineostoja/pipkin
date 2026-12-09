@@ -1,6 +1,6 @@
 import {
   buildSessionProjection,
-  compact,
+  type CompactionResult,
   convertToLlm,
   getLatestCompactionEntry,
   type CompactionEntry,
@@ -16,8 +16,6 @@ import {
   type Context,
   type Model,
 } from "@earendil-works/pi-ai";
-import type { ModelPreset } from "#lib/config";
-import { parseModelRef } from "#lib/model-ref";
 import {
   CodexAdapterError,
   NATIVE_COMPACTION_MARKER,
@@ -36,22 +34,19 @@ type NativeEntry = CompactionEntry & {
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
 type CompactionHookResult =
-  | { compaction: Awaited<ReturnType<typeof compact>> }
+  | { compaction: CompactionResult }
   | { cancel: true }
   | undefined;
 type ReplayOutcome = { payload: JsonObject } | { reason: string };
 type NativeCompactionOutcome =
-  | { kind: "complete"; compaction: Awaited<ReturnType<typeof compact>> }
+  | { kind: "complete"; compaction: CompactionResult }
   | { kind: "unavailable" }
   | { kind: "cancelled" }
   | { kind: "failed"; reason: string };
 
-export type NativeFailureOutcome = "models-low" | "pi" | "cancelled";
+export type NativeFailureOutcome = "pi" | "cancelled";
 
 type CoordinatorOptions = {
-  low: ModelPreset | undefined;
-  lowIssue?: string;
-  configPath: string;
   adapter?: NativeAdapter;
   tools?: () => Context["tools"];
   reportNativeFailure?: (reason: string, outcome: NativeFailureOutcome) => void;
@@ -121,18 +116,10 @@ export class CompactionCoordinator {
         return { cancel: true };
       }
       if (native.kind === "failed") {
-        const fallback = await this.textualCompaction(event, ctx);
-        const outcome =
-          fallback && "compaction" in fallback
-            ? "models-low"
-            : event.signal.aborted
-              ? "cancelled"
-              : "pi";
-        this.reportNativeFailure(ctx, native.reason, outcome);
-        return fallback;
+        this.reportNativeFailure(ctx, native.reason, "pi");
       }
     }
-    return this.textualCompaction(event, ctx);
+    return event.signal.aborted ? { cancel: true } : undefined;
   }
 
   async beforeProviderRequest(
@@ -212,68 +199,6 @@ export class CompactionCoordinator {
       "native-model",
       "Context: this native checkpoint cannot continue on the selected model/account. Select the original compatible Codex model/account to restore continuation.",
     );
-  }
-
-  private async textualCompaction(
-    event: SessionBeforeCompactEvent,
-    ctx: ExtensionContext,
-  ): Promise<CompactionHookResult> {
-    if (event.signal.aborted) {
-      return { cancel: true };
-    }
-    const preset = this.options.low;
-    if (!preset || this.options.lowIssue) {
-      this.warn(
-        ctx,
-        "low-config",
-        `Context: Pipkin config ${this.options.configPath}: low preset ${this.options.lowIssue ?? "is unavailable"}; using Pi's current model compaction.`,
-      );
-      return undefined;
-    }
-    const reference = parseModelRef(preset.model);
-    const model =
-      reference && ctx.modelRegistry.find(reference.provider, reference.id);
-    if (!model) {
-      this.warn(
-        ctx,
-        "low-model",
-        `Context: low compaction model ${preset.model} is unavailable; using Pi's current model compaction.`,
-      );
-      return undefined;
-    }
-    try {
-      const result = await compact(
-        event.preparation,
-        model,
-        undefined,
-        undefined,
-        event.customInstructions,
-        event.signal,
-        preset.thinking,
-        registryStream(ctx),
-      );
-      if (event.signal.aborted) {
-        return { cancel: true };
-      }
-      if (
-        !result.summary.trim() ||
-        !result.firstKeptEntryId ||
-        !Number.isFinite(result.tokensBefore)
-      ) {
-        return undefined;
-      }
-      return { compaction: result };
-    } catch {
-      if (event.signal.aborted) {
-        return { cancel: true };
-      }
-      this.warn(
-        ctx,
-        "low-failure",
-        "Context: low model compaction failed; using Pi's current model compaction.",
-      );
-      return undefined;
-    }
   }
 
   private async nativeCompaction(
@@ -517,11 +442,6 @@ async function resolveCodexAuth(
   };
 }
 
-function registryStream(ctx: ExtensionContext) {
-  return (model: Model<Api>, context: Context, options = {}) =>
-    ctx.modelRegistry.streamSimple(model, context, options);
-}
-
 function currentContext(
   ctx: ExtensionContext,
   tools: Context["tools"],
@@ -628,8 +548,6 @@ function isNativeCandidate(value: unknown): value is { kind: string } {
 
 function nativeFailureOutcomeText(outcome: NativeFailureOutcome): string {
   switch (outcome) {
-    case "models-low":
-      return "Using the models.low textual fallback.";
     case "pi":
       return "Falling back to Pi's active-model compaction.";
     case "cancelled":

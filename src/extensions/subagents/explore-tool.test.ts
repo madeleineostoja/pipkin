@@ -83,7 +83,7 @@ describe("runtime-injected explore tool", () => {
     const runtime = new SubagentRuntime(makePi() as never);
     const parent = runtime.queue({
       owner: "public-tool",
-      type: "General",
+      type: "Review",
       description: "general",
       cwd: "/workspace",
     });
@@ -100,174 +100,13 @@ describe("runtime-injected explore tool", () => {
     expect(tool.description).not.toContain("cannot modify state");
   });
 
-  it("injects explore only into eligible non-Explore agents", async () => {
-    const pi = makePi(["read", "bash", "agent_start", "edit"]);
-    const sessions = [
-      makeSession("general"),
-      makeSession("internal"),
-      makeSession("reviewer"),
-      makeSession("pipkin-implement implementer"),
-      makeSession("pipkin-implement reviewer"),
-      makeSession("explore"),
-    ];
-    const createSession = vi.fn(async () => ({ session: sessions.shift()! }));
-    const runtime = new SubagentRuntime(pi as never, {
-      modelPresets: lowPreset,
-      createSession,
-    });
-
-    await runtime.runPublicAgent({
-      type: "Review",
-      prompt: "work",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-    });
-    await runtime.runManagedAgent({
-      owner: { kind: "internal", name: "pipkin:implement:implementer" },
-      type: "general-purpose",
-      prompt: "implement",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-    });
-    await runtime.runManagedAgent({
-      owner: { kind: "internal", name: "pipkin:implement:reviewer" },
-      type: "reviewer",
-      prompt: "review",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-    });
-    await runtime.runManagedAgent({
-      owner: {
-        kind: "pipkin:implement",
-        runId: "r1",
-        role: "implementer",
-        taskId: "t1",
-      },
-      type: "pipkin:implement:implementer",
-      prompt: "implement",
-      cwd: "/task-worktree",
-      ctx: makeCtx() as never,
-    });
-    await runtime.runManagedAgent({
-      owner: {
-        kind: "pipkin:implement",
-        runId: "r1",
-        role: "reviewer",
-        taskId: "t1",
-      },
-      type: "pipkin:implement:reviewer",
-      prompt: "review",
-      cwd: "/task-worktree",
-      ctx: makeCtx() as never,
-    });
-    await runtime.runPublicAgent({
-      type: "Explore",
-      prompt: "inspect",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-    });
-
-    expect(sessions).toHaveLength(0);
-    const calls = createSession.mock.calls as any[][];
-    expect(calls[0]?.[0].customTools?.map((tool: any) => tool.name)).toEqual([
-      "explore",
-    ]);
-    expect(calls[1]?.[0].customTools?.map((tool: any) => tool.name)).toEqual([
-      "explore",
-    ]);
-    expect(calls[2]?.[0].customTools?.map((tool: any) => tool.name)).toEqual([
-      "explore",
-    ]);
-    expect(calls[3]?.[0].customTools?.map((tool: any) => tool.name)).toEqual([
-      "explore",
-    ]);
-    expect(calls[4]?.[0].customTools?.map((tool: any) => tool.name)).toEqual([
-      "explore",
-    ]);
-    expect(calls[5]?.[0].customTools).toBeUndefined();
-  });
-
-  it("normalizes explicit explore activation to eligible non-Explore agents", async () => {
-    const reviewer = makeSession("reviewer");
-    const explore = makeSession("explore");
-    const sessions = [reviewer, explore];
-    const createSession = vi.fn(async () => ({ session: sessions.shift()! }));
-    const runtime = new SubagentRuntime(makePi() as never, {
-      modelPresets: lowPreset,
-      createSession,
-    });
-    const readOnlyTools = [
-      "read",
-      "bash",
-      "grep",
-      "find",
-      "ls",
-      "explore",
-      "agent_start",
-      "agent_steer",
-    ];
-
-    await runtime.runManagedAgent({
-      owner: {
-        kind: "pipkin:implement",
-        runId: "r1",
-        role: "reviewer",
-        taskId: "t1",
-      },
-      type: "pipkin:implement:reviewer",
-      prompt: "review",
-      cwd: "/task-worktree",
-      tools: readOnlyTools,
-      ctx: makeCtx() as never,
-    });
-    await runtime.runPublicAgent({
-      type: "Explore",
-      prompt: "inspect",
-      cwd: "/task-worktree",
-      tools: readOnlyTools,
-      ctx: makeCtx() as never,
-    });
-
-    const calls = createSession.mock.calls as any[][];
-    const reviewerOptions = calls[0]?.[0];
-    const exploreOptions = calls[1]?.[0];
-    expect(reviewerOptions.customTools).toEqual([
-      expect.objectContaining({
-        name: "explore",
-        exposure: "direct",
-        namespace: { name: "agents", description: expect.any(String) },
-      }),
-    ]);
-    expect(reviewerOptions.tools).toEqual(
-      expect.arrayContaining([
-        "read",
-        "bash",
-        "explore",
-        "codemode",
-        "tool_search",
-      ]),
-    );
-    expect(reviewerOptions.tools).not.toEqual(
-      expect.arrayContaining(["agent_start"]),
-    );
-    expect(reviewer.setActiveToolsByName).toHaveBeenCalledWith(
-      reviewerOptions.tools,
-    );
-    expect(exploreOptions.customTools).toBeUndefined();
-    expect(exploreOptions.tools).toEqual(
-      expect.arrayContaining(["read", "bash", "codemode", "tool_search"]),
-    );
-    expect(exploreOptions.tools).not.toContain("explore");
-    expect(explore.setActiveToolsByName).toHaveBeenCalledWith(
-      exploreOptions.tools,
-    );
-  });
-
   it("creates nested Explore metadata with inherited cwd, owner, model, thinking, and read-only tools", async () => {
     const pi = makePi([
       "read",
       "bash",
       "lsp_definition",
+      "codemode",
+      "tool_search",
       "agent_start",
       "agent_wait",
       "agent_steer",
@@ -283,16 +122,10 @@ describe("runtime-injected explore tool", () => {
         low: { model: "configured/explore", thinking: "low" },
       },
     });
-    const parentOwner = {
-      kind: "pipkin:implement" as const,
-      runId: "r1",
-      role: "implementer" as const,
-      taskId: "t1",
-    };
     const parent = runtime.queue({
-      owner: parentOwner,
-      type: "pipkin:implement:implementer",
-      description: "implement",
+      owner: "public-tool",
+      type: "Review",
+      description: "review",
       cwd: "/task-worktree",
     });
     const result = await runtime.runExploreTool(
@@ -333,13 +166,7 @@ describe("runtime-injected explore tool", () => {
       expect.arrayContaining(["read", "bash", "lsp_definition"]),
     );
     expect(child.prompt).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /LSP operations when available[\s\S]*broad, literal, or non-semantic[\s\S]*fall back to search and reads/,
-      ),
-      { source: "extension", expandPromptTemplates: false },
-    );
-    expect(child.prompt).toHaveBeenCalledWith(
-      expect.not.stringContaining("Use only read, bash, grep, find, ls"),
+      expect.stringContaining("Where is runtime defined?"),
       { source: "extension", expandPromptTemplates: false },
     );
     expect(runtime.snapshots()).toEqual([parent]);
@@ -354,77 +181,9 @@ describe("runtime-injected explore tool", () => {
           kind: "nested",
           parentId: parent.id,
           tool: "explore",
-          parentOwner,
         },
       }),
     );
-  });
-
-  it("propagates an Implement worker's caller exclusions into nested Explore", async () => {
-    const parentPrompt = deferred();
-    const parentSession = makeSession();
-    parentSession.prompt = vi.fn(() =>
-      parentPrompt.promise.then(() => undefined),
-    );
-    const childSession = makeSession("nested result");
-    const sessions = [parentSession, childSession];
-    const createSession = vi.fn(async (_options?: unknown) => ({
-      session: sessions.shift()!,
-    }));
-    const runtime = new SubagentRuntime(
-      {
-        getActiveTools: () => [
-          "read",
-          "docs",
-          "implement_list_runs",
-          "implement_inspect",
-          "agent_start",
-          "agent_wait",
-          "agent_steer",
-          "edit",
-          "write",
-        ],
-      } as never,
-      {
-        createSession,
-        modelPresets: {
-          low: { model: "configured/explore", thinking: "low" },
-        },
-      },
-    );
-    const parent = await runtime.runManagedAgent({
-      owner: {
-        kind: "pipkin:implement",
-        runId: "r1",
-        role: "implementer",
-      },
-      type: "pipkin:implement:implementer",
-      prompt: "implement",
-      cwd: "/task-worktree",
-      ctx: makeCtx() as never,
-      mode: "background",
-      excludeTools: ["implement_list_runs", "implement_inspect"],
-    });
-    await vi.waitFor(() => expect(parentSession.prompt).toHaveBeenCalled());
-
-    await runtime.runExploreTool(
-      parent,
-      { question: "inspect", breadth: "quick" },
-      makeCtx() as never,
-    );
-
-    expect(createSession.mock.calls[1]?.[0] as unknown).toEqual(
-      expect.objectContaining({
-        tools: expect.arrayContaining([
-          "read",
-          "docs",
-          "codemode",
-          "tool_search",
-        ]),
-      }),
-    );
-    runtime.stop(parent.id);
-    parentPrompt.resolve();
   });
 
   it("truncates large nested Explore output clearly", async () => {
@@ -437,7 +196,7 @@ describe("runtime-injected explore tool", () => {
     });
     const parent = runtime.queue({
       owner: "public-tool",
-      type: "General",
+      type: "Review",
       description: "general",
       cwd: "/workspace",
     });
@@ -497,7 +256,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -548,7 +307,7 @@ describe("runtime-injected explore tool", () => {
     });
     const parent = runtime.queue({
       owner: "public-tool",
-      type: "General",
+      type: "Review",
       description: "general",
       cwd: "/workspace",
     });
@@ -631,7 +390,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -701,7 +460,7 @@ describe("runtime-injected explore tool", () => {
     });
     const parent = runtime.queue({
       owner: "public-tool",
-      type: "General",
+      type: "Review",
       description: "general",
       cwd: "/workspace",
     });
@@ -769,7 +528,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -820,7 +579,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -867,7 +626,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -929,7 +688,7 @@ describe("runtime-injected explore tool", () => {
       });
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "general",
         cwd: "/workspace",
       });
@@ -990,7 +749,7 @@ describe("runtime-injected explore tool", () => {
     });
     const nestedParent = runtime.queue({
       owner: { kind: "nested", parentId: exploreParent.id, tool: "explore" },
-      type: "General",
+      type: "Review",
       description: "nested",
       cwd: "/workspace",
     });

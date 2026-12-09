@@ -154,7 +154,7 @@ describe("automatic session naming", () => {
             thinking: "minimal",
           },
           low: { model: "openrouter/low", thinking: "low" },
-          medium: { model: "openrouter/medium", thinking: "medium" },
+
           high: { model: "openrouter/high", thinking: "high" },
         },
       }),
@@ -324,26 +324,7 @@ describe("automatic session naming", () => {
     });
   });
 
-  it("silently cancels ordinary naming when Implement claims ownership", async () => {
-    const { handlers, setSessionName, events } = makeFakePi();
-    const { ctx, notifications } = makeExtensionCtx();
-    const beforeAgentStart = getBeforeAgentStartHandler(handlers);
-    let resolveComplete: (value: unknown) => void = () => {};
-    completeTextMock.mockReturnValue(
-      new Promise((resolve) => {
-        resolveComplete = resolve;
-      }),
-    );
-    await handlers.get("session_start")?.[0]({}, ctx);
-    await beforeAgentStart({ prompt: "Ordinary prompt" }, ctx);
-    events.emit("pipkin:personality:implement-naming-claim", undefined);
-    resolveComplete({ ok: false, reason: "aborted", text: "" });
-    await flushPromises();
-    expect(setSessionName).not.toHaveBeenCalled();
-    expect(notifications).toEqual([]);
-  });
-
-  it("does not overwrite an Implement title set while ordinary naming is pending", async () => {
+  it("does not overwrite a user title set while ordinary naming is pending", async () => {
     const { handlers, setSessionName } = makeFakePi();
     const { ctx } = makeExtensionCtx();
     const beforeAgentStart = getBeforeAgentStartHandler(handlers);

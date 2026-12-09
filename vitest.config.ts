@@ -14,7 +14,6 @@ const features = [
   "web",
   "browser",
   "papercuts",
-  "btw",
 ];
 const setupFiles = ["./test/support/isolate-agent-dir.ts"];
 
@@ -30,25 +29,6 @@ export default defineConfig({
           globals: false,
         },
       })),
-      {
-        test: {
-          name: "implement-unit",
-          include: ["src/extensions/implement/**/*.test.ts"],
-          exclude: ["src/extensions/implement/**/*.integration.test.ts"],
-          setupFiles,
-          environment: "node",
-          globals: false,
-        },
-      },
-      {
-        test: {
-          name: "implement-integration",
-          include: ["src/extensions/implement/**/*.integration.test.ts"],
-          setupFiles,
-          environment: "node",
-          globals: false,
-        },
-      },
       {
         test: {
           name: "lib",

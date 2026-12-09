@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createEventBus,
-  SessionManager,
+  createCodemodeExtension,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
@@ -23,26 +23,9 @@ import {
   prepareSandboxChild,
 } from "../../src/extensions/sandbox/runtime.ts";
 import { SubagentRuntime } from "../../src/extensions/subagents/runtime.ts";
-import { RuntimeSubagentClient } from "../../src/extensions/implement/subagents.ts";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { bindOutputScope, createOutputScope } from "#context/retained-output";
 const directories: string[] = [];
-const parentOutputReleases: Array<() => void> = [];
-function parentEventBus() {
-  const bus = createEventBus();
-  const root = mkdtempSync(join(tmpdir(), "pipkin-child-outputs-"));
-  directories.push(root);
-  const scope = createOutputScope(root, {
-    sessionManager: SessionManager.inMemory(),
-  } as never);
-  const off = bindOutputScope(bus, scope);
-  parentOutputReleases.push(() => {
-    off();
-    scope.release();
-  });
-  return bus;
-}
 
 function captureChildSandboxMode(value: {
   mode?: { enabled: boolean; writeMode: string };
@@ -63,9 +46,6 @@ function captureChildSandboxMode(value: {
 }
 
 afterEach(async () => {
-  for (const release of parentOutputReleases.splice(0)) {
-    release();
-  }
   while (directories.length) {
     rmSync(directories.pop()!, { force: true, recursive: true });
   }
@@ -76,7 +56,7 @@ describe("Sandbox child binding", () => {
     const workspace = mkdtempSync(join(tmpdir(), "pipkin-sandbox-child-"));
     directories.push(workspace);
     const canonicalWorkspace = realpathSync(workspace);
-    const parentBus = parentEventBus();
+    const parentBus = createEventBus();
     const parentMode = bindSandboxHost(parentBus, () => false);
     const parentExecutor = bindSandboxManagedExecutor(parentBus, async () => ({
       pid: 999,
@@ -109,7 +89,11 @@ describe("Sandbox child binding", () => {
           ),
         ),
         fauxAssistantMessage(
-          fauxToolCall("output_list", {}, { id: "child-recall" }),
+          fauxToolCall(
+            "codemode",
+            { code: "text(await tools.output_list({}));" },
+            { id: "child-recall" },
+          ),
         ),
         fauxAssistantMessage(
           fauxToolCall(
@@ -123,8 +107,8 @@ describe("Sandbox child binding", () => {
         ),
         fauxAssistantMessage(
           fauxToolCall(
-            "process_wait",
-            { id: "process-1" },
+            "codemode",
+            { code: 'text(await tools.process_wait({id:"process-1"}));' },
             { id: "child-process-result" },
           ),
         ),
@@ -136,6 +120,7 @@ describe("Sandbox child binding", () => {
           context,
           processes,
           captureChildSandboxMode(childSandbox),
+          createCodemodeExtension({ mode: "on" }),
         ],
       },
     );
@@ -145,6 +130,7 @@ describe("Sandbox child binding", () => {
         getActiveTools: () => [
           "bash",
           "output_list",
+          "codemode",
           "read_output",
           "process_start",
           "process_wait",
@@ -162,13 +148,6 @@ describe("Sandbox child binding", () => {
         },
       },
     );
-    const client = new RuntimeSubagentClient(
-      runtime.pi,
-      { ...managedSessionContext(harness), cwd: "/parent-workspace" } as never,
-      "parent-run",
-      join(workspace, ".pi/pipkin/implement/runs/parent-run"),
-    );
-
     try {
       await expect(
         startSandboxManagedExecution(parentBus, {
@@ -181,28 +160,21 @@ describe("Sandbox child binding", () => {
         }),
       ).resolves.toMatchObject({ pid: 999 });
 
-      const handle = await client.spawn({
-        type: "pipkin:implement:reviewer",
+      const child = await runtime.runPublicAgent({
+        type: "Review",
         prompt: "inspect the child binding",
         description: "child binding",
         cwd: workspace,
-        role: "reviewer",
-        readOnly: true,
+        ctx: { ...managedSessionContext(harness), cwd: workspace } as never,
       });
-      const handoff = await client.waitFor(handle);
-      const child = runtime.snapshot(handle);
       const session = harness.sessions[0]!;
       const childBus = harness.eventBuses[0]!;
 
-      expect(handoff).toEqual({ status: "completed", result: "child handoff" });
       expect(child).toMatchObject({
         status: "completed",
         cwd: workspace,
-        owner: {
-          kind: "pipkin:implement",
-          runId: "parent-run",
-          role: "reviewer",
-        },
+        owner: "public-tool",
+        result: "child handoff",
       });
       expect(session.messages).toEqual(
         expect.arrayContaining([
@@ -215,27 +187,27 @@ describe("Sandbox child binding", () => {
           expect.objectContaining({
             role: "toolResult",
             toolCallId: "child-recall",
-            toolName: "output_list",
-            content: [
+            toolName: "codemode",
+            content: expect.arrayContaining([
               expect.objectContaining({
                 type: "text",
                 text: expect.stringContaining('"sourceTool":"bash"'),
               }),
-            ],
+            ]),
             isError: false,
           }),
           expect.objectContaining({
             role: "toolResult",
             toolCallId: "child-process-result",
-            toolName: "process_wait",
-            content: [
+            toolName: "codemode",
+            content: expect.arrayContaining([
               expect.objectContaining({
                 type: "text",
                 text: expect.stringContaining(
                   `managed:${canonicalWorkspace}:${session.sessionId}`,
                 ),
               }),
-            ],
+            ]),
             isError: false,
           }),
         ]),
@@ -267,7 +239,7 @@ describe("Sandbox child binding", () => {
       join(tmpdir(), "pipkin-sandbox-readonly-child-"),
     );
     directories.push(workspace);
-    const parentBus = parentEventBus();
+    const parentBus = createEventBus();
     const parentMode = bindSandboxHost(parentBus, () => true);
     const childSandbox = {} as {
       mode?: { enabled: boolean; writeMode: string };
@@ -315,11 +287,11 @@ describe("Sandbox child binding", () => {
     }
   });
 
-  it("loads isolated process runtimes across public, nested, and Implement workers", async () => {
+  it("loads isolated process runtimes across public and nested workers", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "pipkin-process-adoption-"));
     directories.push(workspace);
     const canonicalWorkspace = realpathSync(workspace);
-    const parentBus = parentEventBus();
+    const parentBus = createEventBus();
     const parentMode = bindSandboxHost(parentBus, () => false);
     const childModes: Array<{ enabled: boolean; writeMode: string }> = [];
     const captureMode = (pi: ExtensionAPI): void => {
@@ -342,10 +314,7 @@ describe("Sandbox child binding", () => {
         fauxToolCall(
           "process_start",
           {
-            command:
-              label === "readonly"
-                ? `printf '${label}:%s:%s' "$PWD" "$PI_SESSION_ID"; sleep 10`
-                : `printf '${label}:%s:%s' "$PWD" "$PI_SESSION_ID"`,
+            command: `printf '${label}:%s:%s' "$PWD" "$PI_SESSION_ID"`,
             description: `${label} process`,
           },
           { id: `${label}-start` },
@@ -353,36 +322,24 @@ describe("Sandbox child binding", () => {
       ),
       fauxAssistantMessage(
         fauxToolCall(
-          label === "readonly" ? "process_inspect" : "process_wait",
-          { id: "process-1" },
+          "codemode",
+          { code: 'text(await tools.process_wait({id:"process-1"}));' },
           { id: `${label}-result` },
         ),
       ),
-      ...(label === "readonly"
-        ? [
-            fauxAssistantMessage(
-              fauxToolCall(
-                "process_stop",
-                { id: "process-1" },
-                { id: "readonly-stop" },
-              ),
-            ),
-          ]
-        : []),
       fauxAssistantMessage(`${label} handoff`),
     ];
-    const labels = [
-      "general",
-      "explore",
-      "review",
-      "nested",
-      "mutable",
-      "readonly",
-    ];
+    const labels = ["explore", "review", "nested"];
     const harness = await createManagedSessionHarness(
       labels.flatMap(response),
       {
-        extensionFactories: [sandbox, context, processes, captureMode],
+        extensionFactories: [
+          sandbox,
+          context,
+          processes,
+          captureMode,
+          createCodemodeExtension({ mode: "on" }),
+        ],
       },
     );
     const runtime = new SubagentRuntime(
@@ -390,6 +347,7 @@ describe("Sandbox child binding", () => {
         events: parentBus,
         getActiveTools: () => [
           "bash",
+          "codemode",
           "process_start",
           "process_wait",
           "process_inspect",
@@ -410,22 +368,8 @@ describe("Sandbox child binding", () => {
       ...managedSessionContext(harness),
       cwd: workspace,
     } as never;
-    const client = new RuntimeSubagentClient(
-      runtime.pi,
-      { ...managedSessionContext(harness), cwd: "/parent-workspace" } as never,
-      "parent-run",
-      join(workspace, ".pi/pipkin/implement/runs/parent-run"),
-    );
 
     try {
-      await expect(
-        runtime.runPublicAgent({
-          type: "Review",
-          prompt: "review process",
-          cwd: workspace,
-          ctx: publicContext,
-        }),
-      ).resolves.toMatchObject({ result: "general handoff" });
       await expect(
         runtime.runPublicAgent({
           type: "Explore",
@@ -445,7 +389,7 @@ describe("Sandbox child binding", () => {
 
       const parent = runtime.queue({
         owner: "public-tool",
-        type: "General",
+        type: "Review",
         description: "nested parent",
         cwd: workspace,
       });
@@ -459,39 +403,12 @@ describe("Sandbox child binding", () => {
         content: [expect.objectContaining({ text: "nested handoff" })],
       });
 
-      const mutable = await client.spawn({
-        type: "pipkin:implement:implementer",
-        prompt: "mutable process",
-        description: "mutable process",
-        cwd: workspace,
-        role: "implementer",
-      });
-      await expect(client.waitFor(mutable)).resolves.toEqual({
-        status: "completed",
-        result: "mutable handoff",
-      });
-      const readonly = await client.spawn({
-        type: "pipkin:implement:reviewer",
-        prompt: "readonly process",
-        description: "readonly process",
-        cwd: workspace,
-        role: "reviewer",
-        readOnly: true,
-      });
-      await expect(client.waitFor(readonly)).resolves.toEqual({
-        status: "completed",
-        result: "readonly handoff",
-      });
-
       expect(harness.sessions).toHaveLength(labels.length);
       expect(new Set(harness.eventBuses).size).toBe(labels.length);
       expect(harness.eventBuses).not.toContain(parentBus);
       expect(childModes).toEqual([
         { enabled: false, writeMode: "repository-read-only" },
         { enabled: false, writeMode: "repository-read-only" },
-        { enabled: false, writeMode: "repository-read-only" },
-        { enabled: false, writeMode: "repository-read-only" },
-        { enabled: false, writeMode: "workspace-write" },
         { enabled: false, writeMode: "repository-read-only" },
       ]);
       for (const [index, session] of harness.sessions.entries()) {
@@ -501,30 +418,16 @@ describe("Sandbox child binding", () => {
             message.role === "toolResult" &&
             message.toolCallId === `${label}-result`,
         );
-        expect(result).toMatchObject(
-          label === "readonly"
-            ? {
-                isError: false,
-                details: {
-                  process: { state: "running" },
-                  waitOutcome: "snapshot",
-                },
-              }
-            : {
-                isError: false,
-                content: [
-                  expect.objectContaining({
-                    type: "text",
-                    text: expect.stringContaining(
-                      `${label}:${canonicalWorkspace}:`,
-                    ),
-                  }),
-                ],
-              },
-        );
+        expect(result).toMatchObject({
+          isError: false,
+          content: expect.arrayContaining([
+            expect.objectContaining({
+              type: "text",
+              text: expect.stringContaining(`${label}:${canonicalWorkspace}:`),
+            }),
+          ]),
+        });
       }
-      expect(runtime.snapshot(mutable)).toMatchObject({ cwd: workspace });
-      expect(runtime.snapshot(readonly)).toMatchObject({ cwd: workspace });
     } finally {
       await runtime.dispose();
       parentMode.dispose();

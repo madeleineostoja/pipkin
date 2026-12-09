@@ -1,7 +1,4 @@
-import {
-  createEventBus,
-  SessionManager,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   mkdtempSync,
   rmSync,
@@ -13,14 +10,7 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createOutputScope,
-  bindOutputScope,
-  reserveOutput,
-  prepareOutputChild,
-  inheritedOutputScope,
-  type CaptureData,
-} from "./retained-output.ts";
+import { createOutputScope, type CaptureData } from "./retained-output.ts";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) {
@@ -164,36 +154,17 @@ describe("retained output scopes", () => {
       error: { code: "persistence_failed", message: expect.any(String) },
     });
   });
-  it("closes admission without blocking held captures and retains ephemeral promotion until release", async () => {
-    const parent = fixture(null);
-    const bus = createEventBus();
-    const grant = prepareOutputChild(parent.scope, bus, "host-attempt");
-    const child = inheritedOutputScope(bus, parent.ctx)!;
-    const off = bindOutputScope(bus, child);
-    const handle = reserveOutput(bus, parent.ctx, source);
-    child.close();
-    child.release();
-    expect(() => child.reserve(parent.ctx, source)).toThrow("closed");
-    let drained = false;
-    const drain = child.drain().then(() => {
-      drained = true;
-    });
-    const result = await handle.commit(data);
+  it("flushes an issued capture after closure and removes the ephemeral scope", async () => {
+    const child = fixture(null);
+    const handle = child.scope.reserve(child.ctx, source);
+    child.scope.close();
+    child.scope.release();
+    expect(() => child.scope.reserve(child.ctx, source)).toThrow("closed");
+
+    const drain = child.scope.drain();
+    expect(await handle.commit(data)).toMatchObject({ retention: "retained" });
     await drain;
-    expect(drained).toBe(true);
-    if (result.retention !== "retained") {
-      throw new Error("capture failed");
-    }
-    expect(grant.takeLease().export(result.outputRef).origin.attemptId).toBe(
-      "host-attempt",
-    );
-    const parentLease = parent.scope.promotionLease();
-    expect(() => parentLease.export(result.outputRef)).toThrow("not found");
-    parentLease.release();
-    grant.dispose();
-    off();
-    await drain;
-    expect(readdirSync(parent.root)).toEqual([]);
+    expect(readdirSync(child.root)).toEqual([]);
   });
   it("bounds metadata and lists authorized records before pagination", async () => {
     const f = fixture();

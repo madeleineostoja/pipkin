@@ -5,7 +5,6 @@ import type {
 import { collectPersonalityContext } from "./context.js";
 import {
   generateSessionName,
-  onImplementNamingClaim,
   type SessionNameOptions,
 } from "./session-name.js";
 
@@ -20,8 +19,6 @@ export function registerSessionNaming(
   let attemptedThisSession = false;
   let sessionGeneration = 0;
   let titleAbortController: AbortController | undefined;
-  let ownershipClaimed = false;
-  let removeClaimListener: (() => void) | undefined;
 
   function maybeWarn(ctx: ExtensionContext, message: string) {
     if (warnedThisSession) {
@@ -44,19 +41,11 @@ export function registerSessionNaming(
     titlePromptsThisSession.length = 0;
     warnedThisSession = false;
     attemptedThisSession = false;
-    ownershipClaimed = false;
-    removeClaimListener?.();
-    removeClaimListener = onImplementNamingClaim(pi.events, () => {
-      ownershipClaimed = true;
-      cancelOrdinaryNaming();
-    });
   });
 
   pi.on("session_shutdown", async () => {
     sessionGeneration++;
     cancelOrdinaryNaming();
-    removeClaimListener?.();
-    removeClaimListener = undefined;
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
@@ -65,7 +54,7 @@ export function registerSessionNaming(
     }
 
     const prompt = event.prompt.trim();
-    if (ownershipClaimed || pi.getSessionName() || !prompt) {
+    if (pi.getSessionName() || !prompt) {
       return;
     }
     if (titlePromptsThisSession.length < 3) {
@@ -91,7 +80,6 @@ export function registerSessionNaming(
       .then((context) => {
         if (
           signal.aborted ||
-          ownershipClaimed ||
           generation !== sessionGeneration ||
           titleAbortController !== abortController
         ) {
@@ -101,7 +89,6 @@ export function registerSessionNaming(
           ctx,
           { utility, utilityIssue, configPath },
           {
-            kind: "ordinary",
             promptText: [...titlePromptsThisSession],
             context,
           },
@@ -114,7 +101,6 @@ export function registerSessionNaming(
         }
         if (
           signal.aborted ||
-          ownershipClaimed ||
           generation !== sessionGeneration ||
           titleAbortController !== abortController
         ) {
@@ -144,11 +130,7 @@ export function registerSessionNaming(
         }
       })
       .catch((error) => {
-        if (
-          !signal.aborted &&
-          !ownershipClaimed &&
-          generation === sessionGeneration
-        ) {
+        if (!signal.aborted && generation === sessionGeneration) {
           attemptedThisSession = false;
           maybeWarn(
             ctx,

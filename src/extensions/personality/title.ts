@@ -52,17 +52,6 @@ export function buildTitlePrompt(
   return { systemPrompt, userText };
 }
 
-export function buildImplementTitlePrompt(
-  planExcerpt: string,
-  context?: PersonalityContext,
-): { systemPrompt: string; userText: string } {
-  return {
-    systemPrompt:
-      "You name coding sessions. This is an active Pipkin Implement run. Reply with a concise title only, beginning with Implement. No quotes, no punctuation at the end.",
-    userText: `Give this active Implement run a short descriptive title (usually 3–6 words after “Implement”). Return a complete, natural phrase; never end with a dangling conjunction or preposition. The bounded root plan excerpt is authoritative: repository context may only disambiguate it. Begin with “Implement ” followed by the task-identifying core. Use a brief continuity suffix only with strong recent-session evidence; Git activity alone never justifies it.\n\nRoot plan excerpt:\n${planExcerpt}${formatRepositoryContext(context)}`,
-  };
-}
-
 function formatPromptContext(prompts: string[]): string {
   const text =
     prompts.length <= 1

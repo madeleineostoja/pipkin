@@ -230,17 +230,19 @@ describe("native tool presentation", () => {
         "web_fetch",
         { url: "https://user:private@example.com/docs?token=private#private" },
       ],
-      ["browser_open_tab", { url: "https://example.org/page?private#private" }],
-      ["browser_switch_tab", { tabId: "tab-2" }],
       [
-        "browser_fill",
+        "headless_browser_open_tab",
+        { url: "https://example.org/page?private#private" },
+      ],
+      ["headless_browser_switch_tab", { tabId: "tab-2" }],
+      [
+        "headless_browser_fill",
         {
           target: { kind: "ref", value: "b1-d1-s1-e2" },
           value: "private form value",
         },
       ],
-      ["browser_history", { action: "back" }],
-      ["implement_inspect", { runId: "feature-work" }],
+      ["headless_browser_history", { action: "back" }],
       [
         "papercut_record",
         { key: "setup-friction", incident: "private incident" },
@@ -264,11 +266,10 @@ describe("native tool presentation", () => {
     );
     for (const identity of [
       "web_fetch https://example.com/docs",
-      "browser_open_tab https://example.org/page",
-      "browser_switch_tab tab-2",
-      "browser_fill b1-d1-s1-e2",
-      "browser_history back",
-      "implement_inspect feature-work",
+      "headless_browser_open_tab https://example.org/page",
+      "headless_browser_switch_tab tab-2",
+      "headless_browser_fill b1-d1-s1-e2",
+      "headless_browser_history back",
       "papercut_record setup-friction",
     ]) {
       expect(compact).toContain(`… ${identity}`);

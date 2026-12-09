@@ -1,22 +1,22 @@
-# Browser
+# Headless Browser
 
-Browser owns one isolated, non-persistent headless Chromium context per Pi session for rendered local and HTTP(S) applications. It is separate from [Web Fetch](web-fetch.md), which is stateless and limited to credential-free public-address retrieval.
+Headless Browser owns one isolated, non-persistent headless Chromium context per Pi session for rendered local and HTTP(S) applications. Tabs and cookies are not shared with the user’s browser or ADE. It is separate from [Web Fetch](web-fetch.md), which is stateless and limited to credential-free public-address retrieval.
 
 ## Workflow
 
-Use `browser_navigate`, then explicitly call `browser_snapshot` to inspect the rendered page. Interact through a snapshot ref or semantic target, and observe again after document/tab changes or uncertain outcomes. Actions return compact identity/outcomes, never hidden snapshots. All Browser operations use native deferred discovery in the `browser` namespace and share one serialized owner.
+Use `headless_browser_navigate`, then explicitly call `headless_browser_snapshot` to inspect the rendered page. Interact through a snapshot ref or semantic target, and observe again after document/tab changes or uncertain outcomes. Actions return compact identity/outcomes, never hidden snapshots. All operations use native deferred discovery in the `headless_browser` namespace and share one serialized owner.
 
 Codemode receives typed structured results, including errors as data (`ok:false` with native `isError:true` for direct callers). Screenshot results carry a native image block in both direct content and structured data. Explicitly forward it rather than printing the base64 payload:
 
 ```javascript
-const navigation = await tools.browser_navigate({
+const navigation = await tools.headless_browser_navigate({
   url: "http://localhost:3000",
 });
 if (!navigation.ok) {
   text(navigation);
 } else {
-  text(await tools.browser_snapshot({ depth: 10 }));
-  const shot = await tools.browser_screenshot({
+  text(await tools.headless_browser_snapshot({ depth: 10 }));
+  const shot = await tools.headless_browser_screenshot({
     capture: { kind: "viewport" },
   });
   if (shot.ok) image(shot.image);
@@ -41,16 +41,16 @@ Snapshot refs are opaque, bound to their current snapshot/document and live owne
 
 ## Observation operations
 
-Inputs are closed root objects, not dispatchers. Unknown, missing, unrelated or out-of-bound fields fail before startup or action dispatch. Page-required observations may launch lazily; `browser_tabs` and `browser_diagnostics` return empty success without launching Chromium.
+Inputs are closed root objects, not dispatchers. Unknown, missing, unrelated or out-of-bound fields fail before startup or action dispatch. Page-required observations may launch lazily; `headless_browser_tabs` and `headless_browser_diagnostics` return empty success without launching Chromium.
 
-| Tool                  | Inputs                                                                                                           | Successful data                                                                                                                                                                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browser_snapshot`    | Optional `target`, `depth` 1–20 (default 10), `boxes` (default false).                                           | Readable AI ARIA snapshot with actionable refs, `page`, `truncated`.                                                                                                                                                                                                            |
-| `browser_screenshot`  | Optional `capture`: `{kind:"viewport"}` (default), `{kind:"page"}`, or `{kind:"target",target}`.                 | `page`, native PNG `image`, `width`, `height`, `bytes`.                                                                                                                                                                                                                         |
-| `browser_text`        | Optional `target`.                                                                                               | Rendered inner `text`, `page`, `truncated`; not HTML/article extraction.                                                                                                                                                                                                        |
-| `browser_element`     | Required `target`; optional 1–32 unique `styleProperties` using valid hyphenated/custom CSS names.               | Bounded `element` data: `tag`, available explicit `role`/ARIA `name`, curated `attributes`, `outerHtml`, `text`, available `value`/`checked`/`disabled`, `visible`, available viewport `box`, and curated/requested `styles`; `page`, `truncated`. Unavailable data is omitted. |
-| `browser_diagnostics` | Optional unique `categories`: 1–4 of `console`, `page_error`, `request_failed`, `http_error`; omitted means all. | Typed `events`, retained-history `dropped`, matching retained `omitted`, `truncated`; `page` if available. Reading never clears records.                                                                                                                                        |
-| `browser_tabs`        | Empty object.                                                                                                    | `tabs` with `id`, bounded sanitized `url`/`title`, `active`; `truncated`.                                                                                                                                                                                                       |
+| Tool                           | Inputs                                                                                                           | Successful data                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headless_browser_snapshot`    | Optional `target`, `depth` 1–20 (default 10), `boxes` (default false).                                           | Readable AI ARIA snapshot with actionable refs, `page`, `truncated`.                                                                                                                                                                                                            |
+| `headless_browser_screenshot`  | Optional `capture`: `{kind:"viewport"}` (default), `{kind:"page"}`, or `{kind:"target",target}`.                 | `page`, native PNG `image`, `width`, `height`, `bytes`.                                                                                                                                                                                                                         |
+| `headless_browser_text`        | Optional `target`.                                                                                               | Rendered inner `text`, `page`, `truncated`; not HTML/article extraction.                                                                                                                                                                                                        |
+| `headless_browser_element`     | Required `target`; optional 1–32 unique `styleProperties` using valid hyphenated/custom CSS names.               | Bounded `element` data: `tag`, available explicit `role`/ARIA `name`, curated `attributes`, `outerHtml`, `text`, available `value`/`checked`/`disabled`, `visible`, available viewport `box`, and curated/requested `styles`; `page`, `truncated`. Unavailable data is omitted. |
+| `headless_browser_diagnostics` | Optional unique `categories`: 1–4 of `console`, `page_error`, `request_failed`, `http_error`; omitted means all. | Typed `events`, retained-history `dropped`, matching retained `omitted`, `truncated`; `page` if available. Reading never clears records.                                                                                                                                        |
+| `headless_browser_tabs`        | Empty object.                                                                                                    | `tabs` with `id`, bounded sanitized `url`/`title`, `active`; `truncated`.                                                                                                                                                                                                       |
 
 Page descriptors contain `{tabId,url,title,generation}`. Results also disclose owner `generation`, `stateLost` and bounded recovery guidance when relevant. URLs strip credentials, query and fragment data. Text and element fields redact remembered form input. Direct content contains the same useful bounded result, not just renderer metadata.
 
@@ -58,22 +58,22 @@ Listeners retain the newest 100 normalized console warnings/errors, uncaught pag
 
 ## Action operations
 
-| Tool                                      | Inputs and behavior                                                                     |
-| ----------------------------------------- | --------------------------------------------------------------------------------------- |
-| `browser_navigate`                        | Required credential-free HTTP(S) `url`; navigate the active page to `domcontentloaded`. |
-| `browser_history`                         | Required `action`: `back`, `forward`, or `reload`; wait for `domcontentloaded`.         |
-| `browser_click`, `browser_hover`          | Required strict `target`; preserve actionability without force.                         |
-| `browser_set_checked`                     | Required `target` and boolean `checked`.                                                |
-| `browser_fill`, `browser_type`            | Required `target`, bounded text `value`; never echo supplied text.                      |
-| `browser_press`                           | Required bounded `key`, optional `target`; otherwise press on the active page.          |
-| `browser_select`                          | Required `target`, 1–20 existing option `values`; values are not echoed.                |
-| `browser_scroll`                          | Required integer `deltaX`/`deltaY`, each ±10,000 and not both zero; optional `target`.  |
-| `browser_wait`                            | Required closed `condition`, optional `timeoutMs`; read-only, timeout is an error.      |
-| `browser_viewport`                        | Required integer `width`/`height` within viewport bounds.                               |
-| `browser_open_tab`                        | Optional validated HTTP(S) `url`; creates/activates a tab, returns its `tabId`.         |
-| `browser_switch_tab`, `browser_close_tab` | Required existing opaque `tabId`. Return active page identity.                          |
+| Tool                                                        | Inputs and behavior                                                                     |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `headless_browser_navigate`                                 | Required credential-free HTTP(S) `url`; navigate the active page to `domcontentloaded`. |
+| `headless_browser_history`                                  | Required `action`: `back`, `forward`, or `reload`; wait for `domcontentloaded`.         |
+| `headless_browser_click`, `headless_browser_hover`          | Required strict `target`; preserve actionability without force.                         |
+| `headless_browser_set_checked`                              | Required `target` and boolean `checked`.                                                |
+| `headless_browser_fill`, `headless_browser_type`            | Required `target`, bounded text `value`; never echo supplied text.                      |
+| `headless_browser_press`                                    | Required bounded `key`, optional `target`; otherwise press on the active page.          |
+| `headless_browser_select`                                   | Required `target`, 1–20 existing option `values`; values are not echoed.                |
+| `headless_browser_scroll`                                   | Required integer `deltaX`/`deltaY`, each ±10,000 and not both zero; optional `target`.  |
+| `headless_browser_wait`                                     | Required closed `condition`, optional `timeoutMs`; read-only, timeout is an error.      |
+| `headless_browser_viewport`                                 | Required integer `width`/`height` within viewport bounds.                               |
+| `headless_browser_open_tab`                                 | Optional validated HTTP(S) `url`; creates/activates a tab, returns its `tabId`.         |
+| `headless_browser_switch_tab`, `headless_browser_close_tab` | Required existing opaque `tabId`. Return active page identity.                          |
 
-`browser_fill` replaces existing field contents; `browser_type` types sequentially without clearing first, for interactions that need individual key events.
+`headless_browser_fill` replaces existing field contents; `headless_browser_type` types sequentially without clearing first, for interactions that need individual key events.
 
 Wait conditions are `{kind:"url",value,match?:"contains"|"exact"}` (contains default), `{kind:"text",value,exact?}`, `{kind:"target",target,state:"attached"|"visible"|"hidden"|"detached"}`, or `{kind:"load_state",state:"domcontentloaded"|"load"}`. Timeout defaults to 10,000 ms, range 100–120,000. No regex/glob language, `networkidle`, or fixed sleep.
 

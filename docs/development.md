@@ -19,11 +19,11 @@ Pipkin declares `^1.8.0` for `@earendil-works/pi-ai`, `@earendil-works/pi-coding
 
 The root lockfile installs Pi `1.8.0`. Validate with `npm ci`, `npm run check`, and `npm run test`; use `npm ls` to confirm the installed Pi integration and runtime versions, including nested copies. The bundle and managed lifecycle suites use local fixtures, not provider credentials, and do not verify live Figma authentication or remote Codex compaction. The rest of the caret range is a dependency assumption, not a claim of testing every release.
 
-Pi's public SDK lifecycle includes `bindExtensions()` before prompting and `session_shutdown` before child disposal. Managed completion remains a directly declared, model-only final action; callers join cleanup before receiving terminal delivery. See [native capabilities and discovery](architecture.md#native-capabilities-and-discovery) for native factory ownership and test-owned inventory. Local fake MCP tests exercise native transport/discovery and hidden-tool denial; they do not verify live Figma authentication. Context obtains the lazy Codex API through Pi's host-mapped `@earendil-works/pi-ai/compat` export, without a package-local Pi dependency or native ESM bridge. The bundle suite loads an isolated managed-install layout with only runtime dependencies and proves capture alone does not fetch.
+Pi's public SDK lifecycle includes `bindExtensions()` before prompting and `session_shutdown` before child disposal. Callers join worker cleanup before receiving terminal delivery. See [native capabilities and discovery](architecture.md#native-capabilities-and-discovery) for native factory ownership and test-owned inventory. Local fake MCP tests exercise native transport/discovery and hidden-tool denial; they do not verify live Figma authentication. Context obtains the lazy Codex API through Pi's host-mapped `@earendil-works/pi-ai/compat` export, without a package-local Pi dependency or native ESM bridge. The bundle suite loads an isolated managed-install layout with only runtime dependencies and proves capture alone does not fetch.
 
 ## Test the boundary you changed
 
-`npm run test` runs explicit Vitest projects for adjacent feature tests, shared-library tests, Implement's serialized suites, and the bundle contract under `test/bundle/`.
+`npm run test` runs explicit Vitest projects for adjacent feature tests, shared-library tests, and the bundle contract under `test/bundle/`.
 
 For a focused change:
 

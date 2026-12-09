@@ -17,7 +17,7 @@ export const MAX_CONFIG_BYTES = 64 * 1024;
 export const MAX_SANDBOX_WRITABLE_ENTRIES = 64;
 export const MAX_SANDBOX_WRITABLE_LENGTH = 1024;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-export type ModelPresetName = "utility" | "low" | "medium" | "high";
+export type ModelPresetName = "utility" | "low" | "high";
 export type ModelPreset = Readonly<{ model: string; thinking: ThinkingLevel }>;
 export type ConfigScope = "global" | "project";
 export type ConfigIssue = Readonly<{
@@ -28,7 +28,6 @@ export type ConfigIssue = Readonly<{
 export type SandboxConfig = Readonly<{ writable: readonly string[] }>;
 export type PipkinConfig = Readonly<{
   models: Readonly<Partial<Record<ModelPresetName, ModelPreset>>>;
-  implement: Readonly<{ workerConcurrency: number }>;
   sandbox?: SandboxConfig;
   nickname?: string;
 }>;
@@ -54,7 +53,7 @@ export const SandboxConfigSchema = z
 type FileReader = (path: string, encoding: "utf8") => string;
 type Issue = (field: string, message: string) => void;
 
-const MODEL_PRESETS = ["utility", "low", "medium", "high"] as const;
+const MODEL_PRESETS = ["utility", "low", "high"] as const;
 const thinkingLevels = new Set<string>(THINKING_LEVELS);
 const MAX_ISSUES = 32;
 
@@ -204,10 +203,7 @@ function parsePipkinValue(
   const modelsValue = root?.models;
   const modelsInput = isRecord(modelsValue) ? modelsValue : undefined;
   if (!modelsInput) {
-    issue(
-      "models",
-      "must be an object with utility, low, medium, and high presets",
-    );
+    issue("models", "must be an object with utility, low, and high presets");
   }
   const models: Partial<Record<ModelPresetName, ModelPreset>> = {};
   for (const name of MODEL_PRESETS) {
@@ -228,34 +224,11 @@ function parsePipkinValue(
   if (root?.nickname !== undefined) {
     nickname = parseNickname(root.nickname, issue);
   }
-  let workerConcurrency = 3;
-  if (root?.implement !== undefined) {
-    if (!isRecord(root.implement)) {
-      issue("implement", "must be an object");
-    } else {
-      for (const key of Object.keys(root.implement)) {
-        if (key !== "workerConcurrency") {
-          issue(`implement.${key}`, "is not supported");
-        }
-      }
-      if (root.implement.workerConcurrency !== undefined) {
-        const concurrency = root.implement.workerConcurrency;
-        if (
-          typeof concurrency !== "number" ||
-          !Number.isInteger(concurrency) ||
-          concurrency <= 0
-        ) {
-          issue("implement.workerConcurrency", "must be a positive integer");
-        } else {
-          workerConcurrency = Math.min(concurrency, 8);
-        }
-      }
-    }
-  }
+
   const sandbox = parseSandbox(root?.sandbox, issue);
   if (root) {
     for (const key of Object.keys(root)) {
-      if (!["models", "implement", "nickname", "sandbox"].includes(key)) {
+      if (!["models", "nickname", "sandbox"].includes(key)) {
         issue(key, "is not supported");
       }
     }
@@ -264,7 +237,6 @@ function parsePipkinValue(
     path,
     config: {
       models,
-      implement: { workerConcurrency },
       sandbox,
       ...(nickname ? { nickname } : {}),
     },

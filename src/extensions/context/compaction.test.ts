@@ -117,165 +117,19 @@ function assistant(text: string): AssistantMessage {
   };
 }
 
-describe("CompactionCoordinator textual route", () => {
-  it("uses the configured low model and thinking level for instructed manual compaction", async () => {
+describe("CompactionCoordinator", () => {
+  it("cancels already-aborted requests without routing compaction", async () => {
+    const signal = AbortSignal.abort();
     const fixture = context();
-    const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "high" },
-      configPath: "config.json",
-    });
-
-    const result = await coordinator.beforeCompact(
-      event({ customInstructions: "Keep the deployment decision." }),
-      fixture.ctx,
-    );
-
-    expect(result).toEqual(
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          firstKeptEntryId: "kept",
-          tokensBefore: 123,
-          summary: expect.stringContaining("summary"),
-        }),
-      }),
-    );
-    expect(fixture.streamSimple).toHaveBeenCalledWith(
-      model,
-      expect.objectContaining({
-        messages: expect.arrayContaining([
-          expect.objectContaining({
-            content: [
-              expect.objectContaining({
-                text: expect.stringContaining("Keep the deployment decision."),
-              }),
-            ],
-          }),
-        ]),
-      }),
-      expect.objectContaining({ reasoning: "high", cacheRetention: "none" }),
-    );
-  });
-
-  it("preserves Pi split-turn calls and represents configured off by omitting reasoning", async () => {
-    const fixture = context(vi.fn(async () => assistant("part")));
-    const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "off" },
-      configPath: "config.json",
-    });
-    const split = event({
-      reason: "overflow",
-      willRetry: true,
-      preparation: {
-        ...event().preparation,
-        isSplitTurn: true,
-        turnPrefixMessages: [
-          {
-            role: "assistant",
-            content: [{ type: "text", text: "prefix" }],
-            api: model.api,
-            provider: model.provider,
-            model: model.id,
-            usage,
-            stopReason: "stop",
-            timestamp: 2,
-          },
-        ],
-      },
-    });
-
-    const result = await coordinator.beforeCompact(split, fixture.ctx);
-
-    expect(fixture.streamSimple).toHaveBeenCalledTimes(2);
-    expect(fixture.streamSimple.mock.calls).toEqual(
-      expect.arrayContaining([
-        expect.arrayContaining([
-          model,
-          expect.anything(),
-          expect.not.objectContaining({ reasoning: expect.anything() }),
-        ]),
-      ]),
-    );
-    expect(result).toEqual(
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          summary: expect.stringContaining("Turn Context (split turn)"),
-        }),
-      }),
-    );
-  });
-
-  it("cancels already-aborted requests before resolving any native or low model", async () => {
-    const fixture = context();
-    const controller = new AbortController();
-    controller.abort();
-    const coordinator = createCompactionCoordinator({
-      low: undefined,
-      configPath: "config.json",
-    });
-    fixture.ctx.model = {
-      ...model,
-      provider: "openai-codex",
-      api: "openai-codex-responses",
-    };
-
+    const adapter = { ...createCodexOAuthAdapter(), supports: vi.fn() };
     await expect(
-      coordinator.beforeCompact(
-        event({ signal: controller.signal }),
+      createCompactionCoordinator({ adapter }).beforeCompact(
+        event({ signal }),
         fixture.ctx,
       ),
     ).resolves.toEqual({ cancel: true });
-    expect(fixture.ctx.modelRegistry.find).not.toHaveBeenCalled();
+    expect(adapter.supports).not.toHaveBeenCalled();
     expect(fixture.streamSimple).not.toHaveBeenCalled();
-    expect(fixture.notify).not.toHaveBeenCalled();
-  });
-
-  it.each(["stop", "error"] as const)(
-    "cancels when the low request aborts even if it finishes with %s",
-    async (stopReason) => {
-      const controller = new AbortController();
-      const fixture = context(
-        vi.fn(async () => {
-          controller.abort();
-          return { ...assistant("summary"), stopReason };
-        }),
-      );
-      const coordinator = createCompactionCoordinator({
-        low: { model: "test/low-model", thinking: "minimal" },
-        configPath: "config.json",
-      });
-
-      await expect(
-        coordinator.beforeCompact(
-          event({
-            signal: controller.signal,
-            customInstructions: "Keep decisions",
-          }),
-          fixture.ctx,
-        ),
-      ).resolves.toEqual({ cancel: true });
-      expect(fixture.streamSimple).toHaveBeenCalledOnce();
-      expect(fixture.notify).not.toHaveBeenCalled();
-    },
-  );
-
-  it("returns no hook result when the low completion fails", async () => {
-    const fixture = context(
-      vi.fn(async () => {
-        throw new Error("offline");
-      }),
-    );
-    const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "minimal" },
-      configPath: "config.json",
-    });
-
-    await expect(
-      coordinator.beforeCompact(event({ reason: "threshold" }), fixture.ctx),
-    ).resolves.toBeUndefined();
-    expect(fixture.notify).toHaveBeenCalledWith(
-      expect.stringContaining("using Pi's current model compaction"),
-      "warning",
-    );
   });
 
   it("falls back after eligible native failures and reports only bounded allowlisted reasons", async () => {
@@ -324,8 +178,6 @@ describe("CompactionCoordinator textual route", () => {
       getSystemPrompt: () => "system",
     } as unknown as ExtensionContext;
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       reportNativeFailure,
       adapter: {
         supports: (_model: unknown, _auth: unknown, oauth: boolean) =>
@@ -353,30 +205,24 @@ describe("CompactionCoordinator textual route", () => {
     };
     const nativeEvent = event({ branchEntries: [kept] });
 
-    await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual(
-      expect.objectContaining({ compaction: expect.anything() }),
-    );
+    await expect(
+      coordinator.beforeCompact(nativeEvent, ctx),
+    ).resolves.toBeUndefined();
     expect(reportNativeFailure).not.toHaveBeenCalled();
     isUsingOAuth.mockReturnValue(true);
-    streamSimple.mockClear();
-
-    await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual(
-      expect.objectContaining({ compaction: expect.anything() }),
-    );
-    await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual(
-      expect.objectContaining({ compaction: expect.anything() }),
-    );
-    await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual(
-      expect.objectContaining({ compaction: expect.anything() }),
-    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(
+        coordinator.beforeCompact(nativeEvent, ctx),
+      ).resolves.toBeUndefined();
+    }
     await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual({
       cancel: true,
     });
 
     expect(reportNativeFailure.mock.calls).toEqual([
-      ["request failed (503)", "models-low"],
-      ["provider response was invalid", "models-low"],
-      ["internal adapter failure", "models-low"],
+      ["request failed (503)", "pi"],
+      ["provider response was invalid", "pi"],
+      ["internal adapter failure", "pi"],
     ]);
     expect(JSON.stringify(reportNativeFailure.mock.calls)).not.toContain(
       "secret-account",
@@ -388,9 +234,9 @@ describe("CompactionCoordinator textual route", () => {
     reportNativeFailure.mockImplementationOnce(() => {
       throw new Error("session persistence failed");
     });
-    await expect(coordinator.beforeCompact(nativeEvent, ctx)).resolves.toEqual(
-      expect.objectContaining({ compaction: expect.anything() }),
-    );
+    await expect(
+      coordinator.beforeCompact(nativeEvent, ctx),
+    ).resolves.toBeUndefined();
     expect(notify).toHaveBeenCalledWith(
       expect.stringContaining("transport failed"),
       "warning",
@@ -399,7 +245,6 @@ describe("CompactionCoordinator textual route", () => {
     compact.mockRejectedValueOnce(
       new CodexAdapterError("capture", "payload capture failed"),
     );
-    response.mockRejectedValueOnce(new Error("low model unavailable"));
     await expect(
       coordinator.beforeCompact(nativeEvent, ctx),
     ).resolves.toBeUndefined();
@@ -407,7 +252,7 @@ describe("CompactionCoordinator textual route", () => {
       "provider payload capture failed",
       "pi",
     );
-    expect(streamSimple).toHaveBeenCalledTimes(5);
+    expect(streamSimple).not.toHaveBeenCalled();
   });
 
   it("uses Pi's current prompt while converting prior compaction summaries", async () => {
@@ -490,8 +335,6 @@ describe("CompactionCoordinator textual route", () => {
       getSystemPrompt: () => "system",
     } as unknown as ExtensionContext;
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       adapter: adapter as never,
     });
 
@@ -634,8 +477,6 @@ describe("CompactionCoordinator textual route", () => {
       },
     ];
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       adapter,
     });
     const restoredEntries = () => JSON.parse(JSON.stringify(entries)) as never;
@@ -826,8 +667,6 @@ describe("CompactionCoordinator textual route", () => {
       },
     } as unknown as ExtensionContext;
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       adapter,
     });
     await expect(
@@ -838,8 +677,8 @@ describe("CompactionCoordinator textual route", () => {
         }),
         ctx,
       ),
-    ).resolves.toHaveProperty("compaction");
-    expect(textual.streamSimple).toHaveBeenCalledOnce();
+    ).resolves.toBeUndefined();
+    expect(textual.streamSimple).not.toHaveBeenCalled();
     expect(adapter.capture).not.toHaveBeenCalled();
     expect(adapter.compact).not.toHaveBeenCalled();
     const checkpoint = createNativeCheckpoint({
@@ -859,7 +698,7 @@ describe("CompactionCoordinator textual route", () => {
       coordinator.beforeProviderRequest({ input: [] }, ctx),
     ).resolves.toBeUndefined();
     expect(abort).toHaveBeenCalledOnce();
-    expect(textual.streamSimple).toHaveBeenCalledOnce();
+    expect(textual.streamSimple).not.toHaveBeenCalled();
     expect(textual.notify).toHaveBeenCalledWith(
       expect.stringContaining("runtime system projection is unsupported"),
       "warning",
@@ -911,8 +750,6 @@ describe("CompactionCoordinator textual route", () => {
     } as unknown as ExtensionContext;
     const reportNativeFailure = vi.fn();
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       adapter,
       reportNativeFailure,
     });
@@ -1001,8 +838,6 @@ describe("CompactionCoordinator textual route", () => {
     const replay = vi.fn();
     const notify = vi.fn();
     const coordinator = createCompactionCoordinator({
-      low: { model: "test/low-model", thinking: "low" },
-      configPath: "config.json",
       adapter: {
         ...createCodexOAuthAdapter(),
         supports: () => checkpoint.details.identity,

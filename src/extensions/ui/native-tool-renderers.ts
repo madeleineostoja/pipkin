@@ -279,17 +279,21 @@ function nestedCallDetail(call: NestedCall): string {
   ) {
     detail = field("id");
   } else if (
-    ["web_fetch", "browser_navigate", "browser_open_tab"].includes(call.name)
+    [
+      "web_fetch",
+      "headless_browser_navigate",
+      "headless_browser_open_tab",
+    ].includes(call.name)
   ) {
     detail = destination(call.args);
   } else if (
-    call.name === "browser_switch_tab" ||
-    call.name === "browser_close_tab"
+    call.name === "headless_browser_switch_tab" ||
+    call.name === "headless_browser_close_tab"
   ) {
     detail = field("tabId");
-  } else if (call.name === "browser_history") {
+  } else if (call.name === "headless_browser_history") {
     detail = field("action");
-  } else if (call.name.startsWith("browser_")) {
+  } else if (call.name.startsWith("headless_browser_")) {
     try {
       const target = property(JSON.parse(call.args), "target");
       if (stringProperty(target, "kind") === "ref") {
@@ -298,8 +302,6 @@ function nestedCallDetail(call: NestedCall): string {
     } catch {
       // A truncated target preview is not a complete snapshot ref.
     }
-  } else if (call.name === "implement_inspect") {
-    detail = field("runId");
   } else if (call.name === "papercut_get" || call.name === "papercut_record") {
     detail = field("key");
   }

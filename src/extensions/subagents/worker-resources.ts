@@ -5,17 +5,27 @@ import {
   createToolSearchExtension,
   DefaultResourceLoader,
   getAgentDir,
+  SettingsManager,
   type EventBus,
 } from "@earendil-works/pi-coding-agent";
-import { createWorkerDocsExtension } from "./worker-docs.js";
-import type { PromptMode } from "./agent-profiles.js";
+
+const inspectionInstructions =
+  "Inspect and verify only. Leave the checkout and external services unchanged. Use papercut_record only for qualifying incidental friction under its tool contract.";
 
 export async function createChildResourceLoader(options: {
   cwd: string;
-  promptInput?: { prompt: string; mode: PromptMode };
+  instructions?: string;
   eventBus: EventBus;
-}): Promise<{ agentDir: string; resourceLoader: DefaultResourceLoader }> {
+  projectTrusted: boolean;
+}) {
   const agentDir = getAgentDir();
+  const settingsManager = SettingsManager.create(options.cwd, agentDir, {
+    projectTrusted: options.projectTrusted,
+  });
+  settingsManager.applyOverrides({
+    codemode: { mode: "on" },
+  });
+
   const manifestUrl = new URL("../../../package.json", import.meta.url);
   const manifest = JSON.parse(readFileSync(manifestUrl, "utf8")) as {
     pi: { extensions: string[] };
@@ -23,6 +33,8 @@ export async function createChildResourceLoader(options: {
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.cwd,
     agentDir,
+    settingsManager,
+    disabledBuiltinExtensions: ["mcp"],
     eventBus: options.eventBus,
     additionalExtensionPaths: manifest.pi.extensions.map((path) =>
       fileURLToPath(new URL(path, manifestUrl)),
@@ -30,17 +42,16 @@ export async function createChildResourceLoader(options: {
     extensionFactories: [
       createCodemodeExtension({ mode: "on" }),
       createToolSearchExtension(),
-      createWorkerDocsExtension(agentDir),
     ],
-    ...(options.promptInput === undefined
-      ? {}
-      : options.promptInput.mode === "replace"
-        ? { systemPrompt: options.promptInput.prompt }
-        : { appendSystemPrompt: [options.promptInput.prompt] }),
+    appendSystemPrompt: options.instructions
+      ? [inspectionInstructions, options.instructions]
+      : [inspectionInstructions],
   });
-  await resourceLoader.reload();
+  await resourceLoader.reload({
+    resolveProjectTrust: async () => options.projectTrusted,
+  });
   if (resourceLoader.getExtensions().errors.length) {
     throw new Error("Worker extension bundle failed to load.");
   }
-  return { agentDir, resourceLoader };
+  return { agentDir, resourceLoader, settingsManager };
 }

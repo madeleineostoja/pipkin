@@ -45,10 +45,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Ajv from "ajv";
 import { executeWebFetch } from "../../src/extensions/web/web-fetch.js";
 import type { WebFetchInput } from "../../src/extensions/web/schema.js";
-import {
-  EXPLORE_PROMPT,
-  REVIEW_PROMPT,
-} from "../../src/extensions/subagents/agent-profiles.js";
+
 import { undocumentedSchemaProperties } from "../support/schema-descriptions.js";
 import { Check } from "typebox/value";
 import { success } from "../../src/extensions/browser/results.js";
@@ -123,7 +120,7 @@ async function loadBundle(
     configPath,
     JSON.stringify({
       models: Object.fromEntries(
-        ["utility", "low", "medium", "high"].map((tier) => [
+        ["utility", "low", "high"].map((tier) => [
           tier,
           { model: "openai/gpt-4o", thinking: "off" },
         ]),
@@ -507,12 +504,11 @@ describe("Pipkin bundle", () => {
     );
     expect(
       provenanceMap(fixture.result.extensions, "messageRenderers"),
-    ).toEqual(expectedProvenance({ btw: "btw" }));
+    ).toEqual(expectedProvenance({}));
     expect(provenanceMap(fixture.result.extensions, "entryRenderers")).toEqual(
       expectedProvenance({
         "pipkin.context.compaction-failure.v1": "context",
         "pipkin.context.pruning.v1": "context",
-        "pipkin.implement.terminal-handoff": "implement",
       }),
     );
     const readonly = fixture.result.extensions.find(
@@ -917,7 +913,11 @@ describe("Pipkin bundle", () => {
         relativeExtensionPath(extension) === "src/extensions/guidance/index.ts",
     );
     const { runner, errors } = await createBundleRunner(fixture, guidance);
-    for (const role of ["", EXPLORE_PROMPT, REVIEW_PROMPT]) {
+    for (const role of [
+      "",
+      "Explore fixture instructions",
+      "Review fixture instructions",
+    ]) {
       const base = `Pi base instructions\n\n${role}`;
       for (let attempt = 0; attempt < 2; attempt++) {
         const result = await runner.emitBeforeAgentStart(
@@ -1246,72 +1246,6 @@ describe("Pipkin bundle", () => {
     }
   });
 
-  it("discovers typed read-only Implement operations through native direct and nested calls", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    execFileSync("git", ["init", fixture.cwd]);
-    const host = await nativeSession(fixture);
-    try {
-      const results = await host.prompt([
-        {
-          name: "tool_search",
-          args: { query: "+implement_list_runs +implement_inspect" },
-          id: "implement-search",
-        },
-        { name: "implement_list_runs", args: {}, id: "implement-direct" },
-        {
-          name: "codemode",
-          args: {
-            code: "text(await tools.implement_inspect({runId:'missing'}));",
-          },
-          id: "implement-nested",
-        },
-      ]);
-      const direct = results.find(
-        (result) => result.toolCallId === "implement-direct",
-      )!;
-      const definition = host.session.extensionRunner
-        .getAllRegisteredTools()
-        .find(
-          (tool) => tool.definition.name === "implement_list_runs",
-        )!.definition;
-      const directPayload = JSON.parse(
-        direct.content[0]!.type === "text" ? direct.content[0]!.text : "null",
-      );
-      expect(Check(definition.outputSchema!, directPayload)).toBe(true);
-      expect(directPayload).toEqual({ ok: true, runs: [], truncated: false });
-      const nested = results.find(
-        (result) => result.toolCallId === "implement-nested",
-      )!;
-      expect(nested.isError).toBe(false);
-      const printed = nested.content.find(
-        (block) =>
-          block.type === "text" && block.text.trimStart().startsWith("{"),
-      );
-      const nestedPayload = JSON.parse(
-        printed?.type === "text" ? printed.text : "null",
-      );
-      const inspectDefinition = host.session.extensionRunner
-        .getAllRegisteredTools()
-        .find(
-          (tool) => tool.definition.name === "implement_inspect",
-        )!.definition;
-      expect(
-        Check(inspectDefinition.outputSchema!, nestedPayload),
-        JSON.stringify(nested.content),
-      ).toBe(true);
-      expect(nestedPayload).toMatchObject({
-        ok: false,
-        error: { code: "not_found" },
-      });
-      expect(existsSync(join(fixture.cwd, ".pi", "pipkin", "implement"))).toBe(
-        false,
-      );
-      expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
-    }
-  });
-
   it("uses native MCP discovery and denies hidden or SDK-forbidden tools after dynamic registration", async () => {
     const server = await fakeMcpServer();
     const fixture = await loadBundle({
@@ -1391,7 +1325,6 @@ describe("Pipkin bundle", () => {
     const projectPath = join(fixture.cwd, ".pi/pipkin/config.json");
     const global = {
       ...JSON.parse(readFileSync(globalPath, "utf8")),
-      implement: { workerConcurrency: 5 },
       sandbox: { writable: [] },
       mcp: {},
     };
@@ -1594,7 +1527,7 @@ describe("Pipkin bundle", () => {
     const definition = runner
       .getAllRegisteredTools()
       .find(
-        ({ definition }) => definition.name === "browser_navigate",
+        ({ definition }) => definition.name === "headless_browser_navigate",
       )!.definition;
     const input = { url: "file:///tmp/not-allowed" };
     const result = await definition.execute(
@@ -1619,7 +1552,7 @@ describe("Pipkin bundle", () => {
     const event = {
       type: "tool_result" as const,
       toolCallId: "browser-failure",
-      toolName: "browser_navigate",
+      toolName: "headless_browser_navigate",
       input,
       content: [{ type: "text" as const, text: "raw failure" }],
       details: undefined,
@@ -1742,7 +1675,7 @@ describe("Pipkin bundle", () => {
     const screenshot = fixture.result.extensions
       .flatMap((extension) => [...extension.tools.values()])
       .find(
-        ({ definition }) => definition.name === "browser_screenshot",
+        ({ definition }) => definition.name === "headless_browser_screenshot",
       )!.definition;
     // Deterministic transport fixture: Browser owner/schema behavior is covered beside its owner.
     const image = {
@@ -1775,14 +1708,14 @@ describe("Pipkin bundle", () => {
         {
           name: "codemode",
           args: {
-            code: "const result = await tools.browser_screenshot({}); image(result.image);",
+            code: "const result = await tools.headless_browser_screenshot({}); image(result.image);",
           },
           id: "shot",
         },
         {
           name: "codemode",
           args: {
-            code: 'const result = await tools.browser_navigate({url:"file:///tmp/blocked"}); text({ok:result.ok,code:result.error.code});',
+            code: 'const result = await tools.headless_browser_navigate({url:"file:///tmp/blocked"}); text({ok:result.ok,code:result.error.code});',
           },
           id: "browser-error",
         },
@@ -1795,7 +1728,7 @@ describe("Pipkin bundle", () => {
         nestedCalls: {
           calls: [
             expect.objectContaining({
-              name: "browser_screenshot",
+              name: "headless_browser_screenshot",
               status: "ok",
             }),
           ],
@@ -1807,7 +1740,10 @@ describe("Pipkin bundle", () => {
       expect(failure.isError).toBe(false);
       expect(JSON.stringify(failure.content)).toContain("target");
       expect(failure.nestedCalls?.calls).toEqual([
-        expect.objectContaining({ name: "browser_navigate", status: "error" }),
+        expect.objectContaining({
+          name: "headless_browser_navigate",
+          status: "error",
+        }),
       ]);
       expect(host.errors).toEqual([]);
     } finally {
@@ -1915,9 +1851,6 @@ describe("Pipkin bundle", () => {
       { bindSandboxHost },
       { startSandboxManagedExecution },
       { reserveOutput, outputScope },
-      { getSubagentRuntime },
-      { MANAGED_COMPLETION_FINAL_ACTION },
-      { generateSessionName },
     ] = await Promise.all([
       import("#lib/config"),
       import("#lib/ui/metrics"),
@@ -1926,9 +1859,6 @@ describe("Pipkin bundle", () => {
       import("#sandbox/runtime"),
       import("#sandbox/bash"),
       import("#context/retained-output"),
-      import("#subagents/runtime"),
-      import("#subagents/completion"),
-      import("#personality/session-name"),
     ]);
     expect(getConfigPath("/tmp/agent")).toBe("/tmp/agent/pipkin/config.json");
     expect(formatCompactTokens(1500)).toBe("1.5k");
@@ -1939,14 +1869,10 @@ describe("Pipkin bundle", () => {
       startSandboxManagedExecution,
       reserveOutput,
       outputScope,
-      getSubagentRuntime,
-      generateSessionName,
     ]) {
       expect(fn).toBeTypeOf("function");
     }
-    expect(MANAGED_COMPLETION_FINAL_ACTION).toBe(
-      "Call pi_managed_complete exactly once as your final action after all other required work.",
-    );
+
     expect(snapshotGlobalSymbols()).toEqual(before);
   });
 

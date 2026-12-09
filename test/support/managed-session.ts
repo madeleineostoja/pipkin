@@ -27,6 +27,7 @@ export async function createManagedSessionHarness(
       typeof DefaultResourceLoader
     >[0]["extensionFactories"];
     eventBus?: EventBus;
+    projectTrusted?: boolean;
   } = {},
 ) {
   const faux = createFauxCore({
@@ -77,10 +78,13 @@ export async function createManagedSessionHarness(
         ? model
         : undefined,
   };
-  const settingsManager = SettingsManager.inMemory({
-    compaction: { enabled: false },
-    retry: { enabled: false },
-  });
+  const settingsManager = SettingsManager.inMemory(
+    {
+      compaction: { enabled: false },
+      retry: { enabled: false },
+    },
+    { projectTrusted: harnessOptions.projectTrusted },
+  );
   const sessions: AgentSession[] = [];
   const eventBuses: EventBus[] = [];
   const createSession = async (options: CreateSessionOptions = {}) => {

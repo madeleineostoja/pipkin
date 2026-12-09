@@ -25,7 +25,6 @@ import { Panel } from "#lib/ui/panel";
 import { ScrollViewport } from "#lib/ui/scroll-viewport";
 import { WideSelectList, type WideListItem } from "#lib/ui/wide-select-list";
 import type { InspectionToolArguments } from "./inspection.js";
-import { isImplementOwned } from "./ownership.js";
 import type {
   RuntimeInspection,
   RuntimeSnapshot,
@@ -196,34 +195,7 @@ export class AgentsSurface implements Component, Focusable {
   }
 
   #rosterComponent(): Component {
-    return {
-      render: (width) => {
-        const activeImplementAgents = this.#activeImplementAgentCount();
-        const roster = this.#roster.render(width);
-        if (activeImplementAgents === 0) {
-          return roster;
-        }
-        const summary = truncateToWidth(
-          implementSummary(activeImplementAgents),
-          width,
-        );
-        return [this.theme.fg("muted", summary), "", ...roster];
-      },
-      invalidate: () => this.#roster.invalidate(),
-    };
-  }
-
-  #activeImplementAgentCount(): number {
-    return this.runtimes.reduce(
-      (total, runtime) =>
-        total +
-        runtime
-          .snapshots({ includeNested: true })
-          .filter(
-            (snapshot) => isImplementOwned(snapshot.owner) && isLive(snapshot),
-          ).length,
-      0,
-    );
+    return this.#roster;
   }
 
   #entries(): Entry[] {
@@ -232,7 +204,6 @@ export class AgentsSurface implements Component, Focusable {
     for (const [runtimeIndex, runtime] of this.runtimes.entries()) {
       const entries = runtime
         .snapshots({ includeNested: true })
-        .filter((snapshot) => !isImplementOwned(snapshot.owner))
         .map((snapshot) => ({
           runtime,
           key: snapshotKey(runtime, snapshot),
@@ -297,10 +268,7 @@ export class AgentsSurface implements Component, Focusable {
       selectedPrefix: (text) => this.theme.fg("accent", text),
       keybindings: this.keybindings,
       empty: {
-        text:
-          this.#activeImplementAgentCount() > 0
-            ? "No public agents."
-            : "No agents.",
+        text: "No agents.",
         style: (text) => this.theme.fg("muted", text),
       },
       onSelect: (item) => {
@@ -653,10 +621,6 @@ export class AgentsSurface implements Component, Focusable {
   }
 }
 
-function implementSummary(count: number): string {
-  return `Implement · ${count} active ${count === 1 ? "agent" : "agents"}`;
-}
-
 function rosterPrefix(entry: Entry): string {
   return `${"  ".repeat(Math.min(entry.depth, 3))}${entry.depth ? "└ " : ""}${glyph(entry.snapshot.status)} `;
 }
@@ -885,17 +849,6 @@ function duration(snapshot: RuntimeSnapshot): string {
 function displayType(snapshot: RuntimeSnapshot | undefined): string {
   if (!snapshot) {
     return "Agent";
-  }
-  if (
-    typeof snapshot.owner === "object" &&
-    snapshot.owner.kind === "pipkin:implement"
-  ) {
-    const roles = {
-      planner: "Planner",
-      implementer: "Implementer",
-      reviewer: "Reviewer",
-    } as const;
-    return `Implement: ${roles[snapshot.owner.role]}`;
   }
   return bounded(snapshot.type, 80);
 }

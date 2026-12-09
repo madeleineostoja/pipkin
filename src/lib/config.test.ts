@@ -14,7 +14,7 @@ import {
 const models = {
   utility: { model: "test/utility", thinking: "minimal" },
   low: { model: "test/low", thinking: "low" },
-  medium: { model: "test/medium", thinking: "medium" },
+
   high: { model: "test/high", thinking: "high" },
 };
 
@@ -23,13 +23,13 @@ describe("Pipkin config", () => {
     const snapshot = parsePipkinConfig(
       JSON.stringify({
         models: { ...models, utility: { model: "bad", thinking: "minimal" } },
-        implement: { workerConcurrency: 99 },
+
         unsupported: { enabled: false },
       }),
     );
     expect(snapshot.config.models.utility).toBeUndefined();
     expect(snapshot.config.models.low).toEqual(models.low);
-    expect(snapshot.config.implement.workerConcurrency).toBe(8);
+
     expect(snapshot.config).not.toHaveProperty("unsupported");
     expect(snapshot.issues).toContainEqual(
       expect.objectContaining({ path: "unsupported" }),
@@ -44,23 +44,21 @@ describe("Pipkin config", () => {
           utility: models.utility,
           low: { model: "test/low", thinking: "nope" },
           high: { ...models.high, extra: true },
-          extra: models.medium,
+          extra: models.low,
         },
-        implement: { workerConcurrency: 0 },
       }),
     );
     expect(snapshot.config.models.low).toBeUndefined();
-    expect(snapshot.config.models.medium).toBeUndefined();
+
     expect(snapshot.config.models.high).toBeUndefined();
     expect(presetIssue(snapshot, "high")?.path).toBe("models.high.extra");
-    expect(snapshot.config.implement.workerConcurrency).toBe(3);
+
     expect(snapshot.issues.map((issue) => issue.path)).toEqual(
       expect.arrayContaining([
         "models.low",
-        "models.medium",
+
         "models.high.extra",
         "models.extra",
-        "implement.workerConcurrency",
       ]),
     );
   });

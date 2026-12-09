@@ -1,11 +1,9 @@
-import { tmpdir } from "node:os";
 import {
   SessionManager,
   type AgentSession,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { bindOutputScope, createOutputScope } from "#context/retained-output";
 import {
   createManagedSessionHarness,
   managedSessionContext,
@@ -14,14 +12,9 @@ import {
   MANAGED_TEST_PROVIDER,
   type FauxResponse,
 } from "#test/managed-session";
-import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
 import { INSPECTION_RECORD_LIMIT } from "./inspection.js";
-import {
-  getSubagentRuntime,
-  MANAGED_COMPLETION_TOOL_NAME,
-  SubagentRuntime,
-} from "./runtime.js";
+import { getSubagentRuntime, SubagentRuntime } from "./runtime.js";
 
 type Message = {
   customType?: string;
@@ -96,8 +89,6 @@ function makeCtx(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const TEST_PROVIDER = MANAGED_TEST_PROVIDER;
-const TEST_MODEL = MANAGED_TEST_MODEL;
 const TEST_CWD = MANAGED_TEST_CWD;
 
 async function createRealSessionHarness(responses: FauxResponse) {
@@ -106,29 +97,6 @@ async function createRealSessionHarness(responses: FauxResponse) {
 
 function realContext(model: unknown, modelRegistry: unknown) {
   return makeCtx(managedSessionContext({ model, modelRegistry })) as never;
-}
-
-function completionTool(options: unknown): {
-  description?: string;
-  executionMode?: string;
-  parameters: unknown;
-  execute: (...args: any[]) => Promise<unknown>;
-} {
-  const customTools = (options as { customTools?: unknown[] }).customTools;
-  const tool = customTools?.find(
-    (candidate) =>
-      (candidate as { name?: string }).name === MANAGED_COMPLETION_TOOL_NAME,
-  );
-  if (!tool) {
-    throw new Error("Managed completion tool was not registered.");
-  }
-  expect(tool).toMatchObject({ exposure: "model-only" });
-  return tool as {
-    description?: string;
-    executionMode?: string;
-    parameters: unknown;
-    execute: (...args: any[]) => Promise<unknown>;
-  };
 }
 
 describe("SubagentRuntime", () => {
@@ -147,7 +115,7 @@ describe("SubagentRuntime", () => {
     const runtime = getSubagentRuntime(first as never);
     const record = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "reload",
       cwd: "/workspace",
     });
@@ -168,7 +136,7 @@ describe("SubagentRuntime", () => {
     const runtime = getSubagentRuntime(pi as never);
     const queued = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "survives reload",
       cwd: "/workspace",
     });
@@ -180,7 +148,7 @@ describe("SubagentRuntime", () => {
     const afterReload = reloaded.getSubagentRuntime(pi as never);
     const queuedAfterReload = afterReload.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "survives next reload",
       cwd: "/workspace",
     });
@@ -202,7 +170,7 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never);
     const previous = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "previous session",
       cwd: "/workspace",
     });
@@ -210,7 +178,7 @@ describe("SubagentRuntime", () => {
     runtime.beginSession();
     const current = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "current session",
       cwd: "/workspace",
     });
@@ -243,8 +211,8 @@ describe("SubagentRuntime", () => {
     const { pi } = fakePi();
     const runtime = new SubagentRuntime(pi as never);
     const queued = runtime.queue({
-      owner: "pipkin:implement",
-      type: "General",
+      owner: "public-tool",
+      type: "Review",
       description: "Do work",
       cwd: "/workspace",
       model: "provider/model",
@@ -253,10 +221,10 @@ describe("SubagentRuntime", () => {
     });
 
     expect(queued).toMatchObject({
-      id: "agent-1",
+      id: "review-1",
       status: "queued",
-      owner: "pipkin:implement",
-      type: "General",
+      owner: "public-tool",
+      type: "Review",
       description: "Do work",
       cwd: "/workspace",
       model: "provider/model",
@@ -296,40 +264,6 @@ describe("SubagentRuntime", () => {
     );
   });
 
-  it("preserves distinct cwd values for trusted managed calls", async () => {
-    const { pi } = fakePi();
-    const sessions = [makeSession("first"), makeSession("second")];
-    const createdCwds: string[] = [];
-    const createSession = vi.fn(async (options?: { cwd?: string }) => {
-      createdCwds.push(options?.cwd ?? "");
-      return { session: sessions.shift()! };
-    });
-    const runtime = new SubagentRuntime(pi as never, { createSession });
-
-    const first = await runtime.runManagedAgent({
-      type: "internal",
-      prompt: "first",
-      cwd: "/trusted/first",
-      ctx: makeCtx() as never,
-    });
-    const second = await runtime.runManagedAgent({
-      type: "internal",
-      prompt: "second",
-      cwd: "/trusted/second",
-      ctx: makeCtx() as never,
-    });
-
-    expect([first.cwd, second.cwd]).toEqual([
-      "/trusted/first",
-      "/trusted/second",
-    ]);
-    expect(runtime.snapshots().map((snapshot) => snapshot.cwd)).toEqual([
-      "/trusted/first",
-      "/trusted/second",
-    ]);
-    expect(createdCwds).toEqual(["/trusted/first", "/trusted/second"]);
-  });
-
   it("refreshes health for public snapshot accessors", async () => {
     const { pi } = fakePi();
     const promptDone = deferred<void>();
@@ -338,8 +272,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       description: "work",
       cwd: "/workspace",
@@ -454,8 +388,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       description: "work",
       cwd: "/workspace",
@@ -615,8 +549,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -672,8 +606,8 @@ describe("SubagentRuntime", () => {
         fauxAssistantMessage("stale guidance response"),
       ]);
     const runtime = new SubagentRuntime(pi as never, { createSession });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: TEST_CWD,
       ctx: realContext(model, modelRegistry),
@@ -731,8 +665,8 @@ describe("SubagentRuntime", () => {
         },
       );
     const runtime = new SubagentRuntime(pi as never, { createSession });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: TEST_CWD,
       ctx: realContext(model, modelRegistry),
@@ -790,8 +724,8 @@ describe("SubagentRuntime", () => {
         },
       );
     const runtime = new SubagentRuntime(pi as never, { createSession });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: TEST_CWD,
       ctx: realContext(model, modelRegistry),
@@ -823,8 +757,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -865,8 +799,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -901,8 +835,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -952,8 +886,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: createSession as never,
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1000,8 +934,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1054,8 +988,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1086,8 +1020,8 @@ describe("SubagentRuntime", () => {
     const session = makeSession("done");
     const createSession = vi.fn(() => sessionReady.promise);
     const runtime = new SubagentRuntime(pi as never, { createSession });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1115,8 +1049,8 @@ describe("SubagentRuntime", () => {
     const session = makeSession("done");
     const createSession = vi.fn(() => sessionReady.promise);
     const runtime = new SubagentRuntime(pi as never, { createSession });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1147,8 +1081,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1176,8 +1110,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1205,8 +1139,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1233,8 +1167,8 @@ describe("SubagentRuntime", () => {
       createSession: vi.fn(async () => ({ session })),
     });
     expect(getSubagentRuntime(pi as never)).toBe(managedRuntime);
-    const started = await managedRuntime.runManagedAgent({
-      type: "General",
+    const started = await managedRuntime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1283,7 +1217,7 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never);
     const previous = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "previous",
       cwd: "/workspace",
     });
@@ -1316,8 +1250,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       description: "work",
       cwd: "/workspace",
@@ -1364,8 +1298,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const started = await runtime.runManagedAgent({
-      type: "General",
+    const started = await runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       cwd: "/workspace",
       ctx: makeCtx() as never,
@@ -1390,7 +1324,7 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never);
     const keep = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "keep on reload",
       cwd: "/workspace",
     });
@@ -1404,7 +1338,7 @@ describe("SubagentRuntime", () => {
     runtime.beginSession("new");
     const forked = runtime.queue({
       owner: "owner",
-      type: "General",
+      type: "Review",
       description: "fork replacement",
       cwd: "/workspace",
     });
@@ -1421,8 +1355,8 @@ describe("SubagentRuntime", () => {
     const runtime = new SubagentRuntime(pi as never, {
       createSession: vi.fn(async () => ({ session })),
     });
-    const run = runtime.runManagedAgent({
-      type: "General",
+    const run = runtime.runPublicAgent({
+      type: "Review",
       prompt: "work",
       description: "work",
       cwd: "/workspace",
@@ -1445,552 +1379,72 @@ describe("SubagentRuntime", () => {
     );
   });
 
-  it("keeps accepted managed completion when later cancellation reaches the runtime", async () => {
-    const { pi } = fakePi();
-    const controller = new AbortController();
-    const session = makeSession();
-    let options: unknown;
-    session.prompt = vi.fn(async () => {
-      const tool = completionTool(options);
-      await tool.execute(
-        "complete",
-        { result: "accepted" },
-        undefined,
-        undefined,
-        { abort: () => controller.abort() },
-      );
-    });
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession: vi.fn(async (created) => {
-        options = created;
-        return { session };
-      }),
-    });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-      signal: controller.signal,
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(controller.signal.aborted).toBe(true);
-    expect(final).toMatchObject({
-      status: "completed",
-      result: { result: "accepted" },
-    });
-    expect(completionTool(options)).not.toHaveProperty("promptGuidelines");
-  });
-
-  it("retries a schema-rejected completion through Pi's sequential agent loop", async () => {
-    const { pi } = fakePi();
-    const { createSession, faux, model, modelRegistry, sessions } =
-      await createRealSessionHarness([
-        fauxAssistantMessage(
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { summary: "rejected" },
-            { id: "invalid-completion" },
-          ),
-        ),
-        fauxAssistantMessage(
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { summary: "accepted" },
-            { id: "valid-completion" },
-          ),
-        ),
-      ]);
-    const runtime = new SubagentRuntime(pi as never, { createSession });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      completion: {
-        schema: Type.Object({ summary: Type.Literal("accepted") }),
-        description: "Return the final summary.",
-      },
-    });
-
-    expect(final).toMatchObject({
-      status: "completed",
-      result: { summary: "accepted" },
-    });
-    expect(faux.state.callCount).toBe(2);
-    expect(sessions[0]?.messages).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          role: "toolResult",
-          toolCallId: "invalid-completion",
-          isError: true,
-        }),
-        expect.objectContaining({
-          role: "toolResult",
-          toolCallId: "valid-completion",
-          isError: false,
-        }),
-      ]),
-    );
-    const inspection = runtime.inspect(final.id);
-    expect(inspection?.activity).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: "tool",
-          toolCallId: "valid-completion",
-          status: "completed",
-        }),
-      ]),
-    );
-    expect(inspection?.records).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: "message",
-          role: "final",
-          text: '{"summary":"accepted"}',
-        }),
-      ]),
-    );
-  });
-
-  it("runs sibling calls through Pi's sequential loop and terminates after completion", async () => {
-    const { pi } = fakePi();
-    pi.getActiveTools = () => ["earlier_sibling", "later_sibling"];
-    const earlier = vi.fn(async () => ({
-      content: [{ type: "text" as const, text: "earlier sibling" }],
-      details: {},
-    }));
-    const later = vi.fn(async () => ({
-      content: [{ type: "text" as const, text: "later sibling" }],
-      details: {},
-    }));
-    const { createSession, faux, model, modelRegistry } =
-      await createRealSessionHarness([
-        fauxAssistantMessage([
-          fauxToolCall("earlier_sibling", {}, { id: "earlier" }),
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "complete" },
-            { id: "complete" },
-          ),
-          fauxToolCall("later_sibling", {}, { id: "later" }),
-        ]),
-      ]);
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession: async (options) =>
-        createSession({
-          ...options,
-          tools: [
-            ...new Set([
-              ...(options?.tools ?? []),
-              "earlier_sibling",
-              "later_sibling",
-            ]),
-          ],
-          customTools: [
-            ...(options?.customTools ?? []),
-            {
-              name: "earlier_sibling",
-              label: "earlier sibling",
-              description: "Records an earlier sequential sibling.",
-              parameters: Type.Object({}),
-              executionMode: "sequential",
-              execute: earlier,
-            },
-            {
-              name: "later_sibling",
-              label: "later sibling",
-              description: "Records a later sequential sibling.",
-              parameters: Type.Object({}),
-              executionMode: "sequential",
-              execute: later,
-            },
-          ],
-        }),
-    });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({ result: { result: "complete" } });
-    expect(earlier).toHaveBeenCalledOnce();
-    expect(later).not.toHaveBeenCalled();
-    expect(faux.state.callCount).toBe(1);
-  });
-
-  it("records all turns of a managed worker and nested Explore in the host session once", async ({
-    onTestFinished,
-  }) => {
-    const { createSession, faux, model, modelRegistry } =
+  it("records public Review and nested Explore usage once without adding messages", async () => {
+    const { createSession, model, modelRegistry } =
       await createRealSessionHarness([
         fauxAssistantMessage(
           fauxToolCall(
             "explore",
-            { question: "Where is the runtime?", breadth: "quick" },
+            { question: "Where is runtime defined?" },
             { id: "explore" },
           ),
         ),
         {
-          ...fauxAssistantMessage("The runtime is in runtime.ts."),
+          ...fauxAssistantMessage("runtime.ts"),
           responseModel: "explore-response",
         },
-        fauxAssistantMessage(
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "exploration complete" },
-            { id: "complete" },
-          ),
-        ),
+        fauxAssistantMessage("review complete"),
       ]);
     let runtime!: SubagentRuntime;
     const hostHarness = await createManagedSessionHarness([], {
       extensionFactories: [
         (pi) => {
-          pi.on("session_start", (_event, ctx) => {
-            const scope = createOutputScope(tmpdir(), ctx);
-            const unbind = bindOutputScope(pi.events, scope);
-            onTestFinished(() => {
-              unbind();
-              scope.release();
-            });
-          });
           runtime = new SubagentRuntime(pi, {
             createSession,
             modelPresets: {
-              low: { model: `${TEST_PROVIDER}/${TEST_MODEL}`, thinking: "low" },
+              low: {
+                model: `${MANAGED_TEST_PROVIDER}/${MANAGED_TEST_MODEL}`,
+                thinking: "low",
+              },
             },
           });
         },
       ],
     });
     const { session: host } = await hostHarness.createSession();
-    onTestFinished(() => host.dispose());
-    await host.bindExtensions({ mode: "print" });
-
-    const final = await runtime.runManagedAgent({
-      type: "General",
-      prompt: "Explore, then complete.",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({
-      status: "completed",
-      result: { result: "exploration complete" },
-    });
-    expect(faux.state.callCount).toBe(3);
-    await runtime.wait(final.id);
-    const child = runtime
-      .snapshots({ includeNested: true })
-      .find((snapshot) => snapshot.type === "Explore");
-    const usageEntries = host.sessionManager
-      .getEntries()
-      .filter((entry) => entry.type === "usage");
-    expect(
-      usageEntries.map(({ kind, provider, model, note }) => ({
-        kind,
-        provider,
-        model,
-        note,
-      })),
-    ).toEqual([
-      {
-        kind: "subagent",
-        provider: TEST_PROVIDER,
-        model: "explore-response",
-        note: child?.id,
-      },
-      {
-        kind: "subagent",
-        provider: TEST_PROVIDER,
-        model: TEST_MODEL,
-        note: final.id,
-      },
-      {
-        kind: "subagent",
-        provider: TEST_PROVIDER,
-        model: TEST_MODEL,
-        note: final.id,
-      },
-    ]);
-    expect(host.getSessionStats().tokens.total).toBe(
-      final.health!.tokensTotal! + child!.health!.tokensTotal!,
-    );
-    expect(host.sessionManager.buildSessionContext().messages).toEqual([]);
-  });
-
-  it("stops an externally cancelled live child before completion through Pi's loop", async () => {
-    const { pi } = fakePi();
-    pi.getActiveTools = () => ["cancel_child"];
-    const controller = new AbortController();
-    const cancelled = vi.fn(async () => {
-      controller.abort();
-      return {
-        content: [{ type: "text" as const, text: "cancelled" }],
-        details: {},
-      };
-    });
-    const { createSession, faux, model, modelRegistry } =
-      await createRealSessionHarness([
-        fauxAssistantMessage([
-          fauxToolCall("cancel_child", {}, { id: "cancel" }),
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "must not be accepted" },
-            { id: "complete" },
-          ),
-        ]),
-      ]);
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession: async (options) =>
-        createSession({
-          ...options,
-          tools: [...new Set([...(options?.tools ?? []), "cancel_child"])],
-          customTools: [
-            ...(options?.customTools ?? []),
-            {
-              name: "cancel_child",
-              label: "cancel child",
-              description: "Cancels the child through its caller signal.",
-              parameters: Type.Object({}),
-              executionMode: "sequential",
-              execute: cancelled,
-            },
-          ],
-        }),
-    });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      signal: controller.signal,
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({
-      status: "stopped",
-      error: "Stopped by user.",
-    });
-    expect(final.result).toBeUndefined();
-    expect(cancelled).toHaveBeenCalledOnce();
-    expect(faux.state.callCount).toBe(1);
-    expect(pi.appendUsage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        kind: "subagent",
-        provider: TEST_PROVIDER,
-        model: TEST_MODEL,
-        usage: expect.objectContaining({
-          totalTokens: final.health?.tokensTotal,
-        }),
-      }),
-    );
-  });
-
-  it.each([
-    [
-      "accepted",
-      fauxAssistantMessage(
-        fauxToolCall(MANAGED_COMPLETION_TOOL_NAME, { result: "submitted" }),
-      ),
-    ],
-    ["missing", fauxAssistantMessage("still prose")],
-    [
-      "rejected",
-      fauxAssistantMessage(fauxToolCall(MANAGED_COMPLETION_TOOL_NAME, {})),
-    ],
-    [
-      "truncated",
-      fauxAssistantMessage(fauxToolCall(MANAGED_COMPLETION_TOOL_NAME, {}), {
-        stopReason: "length",
-      }),
-    ],
-  ] as const)(
-    "gives a prose-only managed result one submission turn: %s",
-    async (outcome, response) => {
-      const { pi } = fakePi();
-      const { createSession, faux, model, modelRegistry, sessions } =
-        await createRealSessionHarness([
-          fauxAssistantMessage("review already written"),
-          response,
-        ]);
-      const runtime = new SubagentRuntime(pi as never, { createSession });
-      const final = await runtime.runManagedAgent({
-        type: "general-purpose",
-        prompt: "work",
+    try {
+      await host.bindExtensions({ mode: "print" });
+      const final = await runtime.runPublicAgent({
+        type: "Review",
+        prompt: "Explore, then report.",
         cwd: TEST_CWD,
         ctx: realContext(model, modelRegistry),
-        completion: {
-          schema: Type.Object({ result: Type.String() }),
-          description: "Return a result.",
-        },
       });
-      expect(sessions).toHaveLength(1);
-      expect(faux.state.callCount).toBe(2);
-      expect(sessions[0]?.messages).toContainEqual(
-        expect.objectContaining({
-          role: "user",
-          content: expect.stringContaining(MANAGED_COMPLETION_TOOL_NAME),
-        }),
-      );
-      if (outcome === "accepted") {
-        expect(final).toMatchObject({
-          status: "completed",
-          result: { result: "submitted" },
-        });
-      } else {
-        expect(final).toMatchObject({
-          status: "failed",
-          error: expect.stringContaining(
-            `stopReason=${response.stopReason}, call=${outcome}`,
-          ),
-        });
-        expect(final.result).toBeUndefined();
-      }
-    },
-  );
-
-  it("preserves accepted completion across live cancellation during cleanup", async () => {
-    const { pi } = fakePi();
-    const controller = new AbortController();
-    const { createSession, faux, model, modelRegistry } =
-      await createRealSessionHarness([
-        fauxAssistantMessage(
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "accepted" },
-            { id: "complete" },
-          ),
-        ),
+      expect(final).toMatchObject({
+        status: "completed",
+        result: "review complete",
+      });
+      const nested = runtime
+        .snapshots({ includeNested: true })
+        .find((snapshot) => snapshot.type === "Explore");
+      const usage = host.sessionManager
+        .getEntries()
+        .filter((entry) => entry.type === "usage");
+      expect(
+        usage.map(({ kind, model, note }) => ({ kind, model, note })),
+      ).toEqual([
+        { kind: "subagent", model: "explore-response", note: nested?.id },
+        { kind: "subagent", model: MANAGED_TEST_MODEL, note: final.id },
+        { kind: "subagent", model: MANAGED_TEST_MODEL, note: final.id },
       ]);
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession: async (options) => {
-        const { session } = await createSession(options);
-        const dispose = session.dispose.bind(session);
-        session.dispose = () => {
-          controller.abort();
-          dispose();
-        };
-        return { session };
-      },
-    });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      signal: controller.signal,
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({
-      status: "completed",
-      result: { result: "accepted" },
-    });
-    expect(faux.state.callCount).toBe(1);
-  });
-
-  it("preserves accepted completion across later provider and session failures", async () => {
-    const { pi } = fakePi();
-    const providerHarness = await createRealSessionHarness([
-      fauxAssistantMessage(
-        fauxToolCall(
-          MANAGED_COMPLETION_TOOL_NAME,
-          { result: "provider accepted" },
-          { id: "complete" },
-        ),
-      ),
-    ]);
-    const providerRuntime = new SubagentRuntime(pi as never, {
-      createSession: async (options) => {
-        const { session } = await providerHarness.createSession(options);
-        const prompt = session.prompt.bind(session);
-        session.prompt = async (...args) => {
-          await prompt(...args);
-          throw new Error("late provider failure");
-        };
-        return { session };
-      },
-    });
-    const providerFinal = await providerRuntime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(providerHarness.model, providerHarness.modelRegistry),
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(providerFinal).toMatchObject({
-      status: "completed",
-      result: { result: "provider accepted" },
-    });
-
-    const sessionHarness = await createRealSessionHarness([
-      fauxAssistantMessage(
-        fauxToolCall(
-          MANAGED_COMPLETION_TOOL_NAME,
-          { result: "session accepted" },
-          { id: "complete" },
-        ),
-      ),
-    ]);
-    const sessionRuntime = new SubagentRuntime(pi as never, {
-      createSession: async (options) => {
-        const { session } = await sessionHarness.createSession(options);
-        const prompt = session.prompt.bind(session);
-        session.prompt = async (...args) => {
-          await prompt(...args);
-          Object.defineProperty(session, "state", {
-            value: { errorMessage: "late session failure" },
-          });
-        };
-        return { session };
-      },
-    });
-    const sessionFinal = await sessionRuntime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(sessionHarness.model, sessionHarness.modelRegistry),
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(sessionFinal).toMatchObject({
-      status: "completed",
-      result: { result: "session accepted" },
-    });
+      expect(host.getSessionStats().tokens.total).toBe(
+        final.health!.tokensTotal! + nested!.health!.tokensTotal!,
+      );
+      expect(host.sessionManager.buildSessionContext().messages).toEqual([]);
+    } finally {
+      await runtime.dispose();
+      host.dispose();
+    }
   });
 
   it("delivers slash-prefixed child tasks to the model without executing a registered child command", async () => {
@@ -2012,8 +1466,8 @@ describe("SubagentRuntime", () => {
       createSession: harness.createSession,
     });
 
-    await runtime.runManagedAgent({
-      type: "general-purpose",
+    await runtime.runPublicAgent({
+      type: "Review",
       prompt: "/sandbox off",
       cwd: TEST_CWD,
       ctx: realContext(harness.model, harness.modelRegistry),
@@ -2030,198 +1484,6 @@ describe("SubagentRuntime", () => {
     );
   });
 
-  it("stops before accepted completion and fails on pre-acceptance provider errors", async () => {
-    const { pi } = fakePi();
-    const controller = new AbortController();
-    const pending = deferred<void>();
-    const stoppedSession = makeSession();
-    stoppedSession.prompt = vi.fn(() => pending.promise);
-    const stoppedRuntime = new SubagentRuntime(pi as never, {
-      createSession: vi.fn(async () => ({ session: stoppedSession })),
-    });
-    const stopped = await stoppedRuntime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-      mode: "background",
-      signal: controller.signal,
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-    await vi.waitFor(() => expect(stoppedSession.prompt).toHaveBeenCalled());
-    controller.abort();
-    await expect(stoppedRuntime.wait(stopped.id)).resolves.toMatchObject({
-      status: "stopped",
-      error: "Stopped by user.",
-    });
-    pending.resolve();
-
-    const providerHarness = await createRealSessionHarness([
-      fauxAssistantMessage("", {
-        stopReason: "error",
-        errorMessage: "provider unavailable",
-      }),
-    ]);
-    const providerRuntime = new SubagentRuntime(pi as never, {
-      createSession: providerHarness.createSession,
-    });
-    await expect(
-      providerRuntime.runManagedAgent({
-        type: "general-purpose",
-        prompt: "work",
-        cwd: TEST_CWD,
-        ctx: realContext(providerHarness.model, providerHarness.modelRegistry),
-        completion: {
-          schema: Type.Object({ result: Type.String() }),
-          description: "Return a result.",
-        },
-      }),
-    ).resolves.toMatchObject({
-      status: "failed",
-      error: "provider unavailable",
-    });
-
-    const sessionHarness = await createRealSessionHarness([
-      fauxAssistantMessage("settled prose"),
-      fauxAssistantMessage("still prose"),
-    ]);
-    const sessionRuntime = new SubagentRuntime(pi as never, {
-      createSession: async (options) => {
-        const { session } = await sessionHarness.createSession(options);
-        const prompt = session.prompt.bind(session);
-        session.prompt = async (...args) => {
-          await prompt(...args);
-          Object.defineProperty(session, "state", {
-            value: { errorMessage: "session unavailable" },
-          });
-        };
-        return { session };
-      },
-    });
-    await expect(
-      sessionRuntime.runManagedAgent({
-        type: "general-purpose",
-        prompt: "work",
-        cwd: TEST_CWD,
-        ctx: realContext(sessionHarness.model, sessionHarness.modelRegistry),
-        completion: {
-          schema: Type.Object({ result: Type.String() }),
-          description: "Return a result.",
-        },
-      }),
-    ).resolves.toMatchObject({
-      status: "failed",
-      error: "session unavailable",
-    });
-  });
-
-  it("keeps completion dispatchable through explicit allowlist and exclusion collisions", async () => {
-    const { pi } = fakePi();
-    const { createSession, model, modelRegistry } =
-      await createRealSessionHarness([
-        fauxAssistantMessage(
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "accepted" },
-            { id: "complete" },
-          ),
-        ),
-      ]);
-    const runtime = new SubagentRuntime(pi as never, { createSession });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      tools: ["read"],
-      excludeTools: [MANAGED_COMPLETION_TOOL_NAME, "bash"],
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({ result: { result: "accepted" } });
-  });
-
-  it("suppresses a duplicate completion emitted through Pi's sequential loop", async () => {
-    const { pi } = fakePi();
-    const { createSession, faux, model, modelRegistry } =
-      await createRealSessionHarness([
-        fauxAssistantMessage([
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "first" },
-            { id: "first-completion" },
-          ),
-          fauxToolCall(
-            MANAGED_COMPLETION_TOOL_NAME,
-            { result: "second" },
-            { id: "duplicate-completion" },
-          ),
-        ]),
-      ]);
-    const runtime = new SubagentRuntime(pi as never, { createSession });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: TEST_CWD,
-      ctx: realContext(model, modelRegistry),
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({ result: { result: "first" } });
-    expect(faux.state.callCount).toBe(1);
-  });
-
-  it("rejects a direct duplicate completion without replacing the first payload", async () => {
-    const { pi } = fakePi();
-    const session = makeSession();
-    let options: unknown;
-    session.prompt = vi.fn(async () => {
-      const tool = completionTool(options);
-      await tool.execute(
-        "complete-1",
-        { result: "first" },
-        undefined,
-        undefined,
-        { abort: vi.fn() },
-      );
-      await expect(
-        tool.execute("complete-2", { result: "second" }, undefined, undefined, {
-          abort: vi.fn(),
-        }),
-      ).rejects.toThrow("already been accepted");
-    });
-    const runtime = new SubagentRuntime(pi as never, {
-      createSession: vi.fn(async (created) => {
-        options = created;
-        return { session };
-      }),
-    });
-
-    const final = await runtime.runManagedAgent({
-      type: "general-purpose",
-      prompt: "work",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-      completion: {
-        schema: Type.Object({ result: Type.String() }),
-        description: "Return a result.",
-      },
-    });
-
-    expect(final).toMatchObject({ result: { result: "first" } });
-  });
-
   it("inherits the broad parent-active set for public agents while applying exact child exclusions", async () => {
     const activeTools = [
       "read",
@@ -2236,9 +1498,7 @@ describe("SubagentRuntime", () => {
       "lsp_definition",
       "docs",
       "web_fetch",
-      "browser_snapshot",
-      "implement_list_runs",
-      "implement_inspect",
+      "headless_browser_snapshot",
       "papercut_record",
       "agent_start",
       "agent_wait",
@@ -2249,6 +1509,7 @@ describe("SubagentRuntime", () => {
     ];
     const explore = makeSession();
     const review = makeSession();
+    activeTools.push("codemode");
     const sessions = [explore, review];
     const createSession = vi.fn(async (_options?: unknown) => ({
       session: sessions.shift()!,
@@ -2264,6 +1525,7 @@ describe("SubagentRuntime", () => {
       cwd: "/workspace",
       ctx: makeCtx() as never,
     });
+    activeTools.splice(activeTools.indexOf("codemode"), 1, "tool_search");
     await runtime.runPublicAgent({
       type: "Review",
       prompt: "review",
@@ -2286,6 +1548,7 @@ describe("SubagentRuntime", () => {
               "agent_start",
               "agent_wait",
               "agent_steer",
+              "tool_search",
               "edit",
               "write",
             ].includes(name),
@@ -2296,57 +1559,17 @@ describe("SubagentRuntime", () => {
     expect(selected(0)).not.toContain("edit");
     expect(selected(0)).not.toContain("explore");
     expect(selected(0)).not.toContain("parent_inactive_tool");
-    expect([...selected(1)].sort()).toEqual([...selected(0), "explore"].sort());
+    expect(selected(0)).toContain("codemode");
+    expect(selected(0)).not.toContain("tool_search");
+    expect([...selected(1)].sort()).toEqual(
+      [
+        ...selected(0).filter((name) => name !== "codemode"),
+        "tool_search",
+        "explore",
+      ].sort(),
+    );
     expect(explore.setActiveToolsByName).toHaveBeenCalledWith(selected(0));
     expect(review.setActiveToolsByName).toHaveBeenCalledWith(selected(1));
-  });
-
-  it("keeps explicit tool overrides subject to child policy and Bash dependencies", async () => {
-    const session = makeSession();
-    const createSession = vi.fn(async () => ({ session }));
-    const runtime = new SubagentRuntime(
-      {
-        getActiveTools: () => ["read", "lsp_definition", "edit", "write"],
-      } as never,
-      { createSession },
-    );
-
-    await runtime.runPublicAgent({
-      type: "Explore",
-      prompt: "inspect",
-      cwd: "/workspace",
-      ctx: makeCtx() as never,
-      tools: [
-        "read",
-        "lsp_definition",
-        "edit",
-        "write",
-        "agent_start",
-        "agent_wait",
-        "agent_steer",
-        "process_start",
-        "read_output",
-        "output_list",
-      ],
-    });
-
-    expect(createSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tools: expect.arrayContaining([
-          "read",
-          "lsp_definition",
-          "codemode",
-          "tool_search",
-        ]),
-      }),
-    );
-    const tools = (
-      createSession.mock.calls[0] as unknown as [{ tools: string[] }]
-    )[0].tools;
-    expect(tools).not.toEqual(
-      expect.arrayContaining(["edit", "write", "agent_start", "process_start"]),
-    );
-    expect(session.setActiveToolsByName).toHaveBeenCalledWith(tools);
   });
 
   it("records explicitly supplied model and thinking metadata", () => {

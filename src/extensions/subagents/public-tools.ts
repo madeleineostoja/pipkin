@@ -321,7 +321,7 @@ export function registerPublicAgentTools({
   const namespace = {
     name: "agents",
     description:
-      "Start and recover session-owned Explore and Review jobs; no private Implement worker access.",
+      "Start, inspect, and control session-owned Explore and Review jobs.",
   };
   pi.registerTool({
     name: "agent_start",
@@ -375,7 +375,7 @@ export function registerPublicAgentTools({
     exposure: "deferred",
     namespace,
     description:
-      "Recover public agents owned by this session, newest first. Never returns prompts, raw output or private workers.",
+      "Recover public agents owned by this session, newest first. Never returns prompts, raw output or nested workers.",
     parameters: PageParams,
     outputSchema: ListSchema,
     renderCall: toolCallRenderer({

@@ -132,7 +132,7 @@ async function snapshot(
     throw input.target?.kind === "ref"
       ? new BrowserError(
           "stale_ref",
-          "Browser ref is stale; use browser_snapshot for fresh refs.",
+          "Browser ref is stale; use headless_browser_snapshot for fresh refs.",
         )
       : error;
   }

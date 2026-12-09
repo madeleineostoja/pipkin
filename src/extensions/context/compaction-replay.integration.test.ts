@@ -46,8 +46,6 @@ describe("native checkpoint request replay", () => {
       },
     });
     const coordinator = createCompactionCoordinator({
-      low: undefined,
-      configPath: "fixture.json",
       adapter,
     });
     let mode: string | undefined;

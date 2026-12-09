@@ -3,11 +3,7 @@ import type {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import {
-  createAssistantMessageEventStream,
-  fauxAssistantMessage,
-  fauxToolCall,
-} from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import {
   createManagedSessionHarness,
@@ -48,9 +44,9 @@ function user(content: string, timestamp: number) {
   return { role: "user" as const, content, timestamp };
 }
 
-describe("manual compaction cancellation", () => {
-  it.each(["instructed", "native-failure", "already-aborted"] as const)(
-    "does not enter Pi fallback or model routing after cancellation on %s",
+describe("Native compaction recovery", () => {
+  it.each(["initial native failure", "cancelled native attempt"] as const)(
+    "preserves session context on %s",
     async (route) => {
       const adapter = {
         ...createCodexOAuthAdapter(),
@@ -65,41 +61,31 @@ describe("manual compaction cancellation", () => {
         })),
         capture: vi.fn(async () => ({ input: [] })),
         compact: vi.fn(async () => {
-          throw new CodexAdapterError("transport", "fixture native failure");
+          if (route === "cancelled native attempt") {
+            session.abortCompaction();
+            throw new CodexAdapterError("aborted", "fixture cancellation");
+          }
+          throw new CodexAdapterError("transport", "fixture failure");
         }),
       };
       const reportNativeFailure = vi.fn();
       const coordinator = createCompactionCoordinator({
-        low: { model: "compaction-low-test/low", thinking: "off" },
-        configPath: "fixture.json",
         adapter,
         reportNativeFailure,
       });
-      const hook = (pi: ExtensionAPI) => {
-        pi.on("session_before_compact", (event, ctx) => {
-          if (route === "already-aborted") {
-            session.abortCompaction();
-          }
-          return coordinator.beforeCompact(event, ctx);
-        });
-      };
-      const harness = await createManagedSessionHarness([], {
-        extensionFactories: [hook],
-      });
+      const harness = await createManagedSessionHarness(
+        [fauxAssistantMessage("active-model summary")],
+        {
+          extensionFactories: [
+            (pi) => {
+              pi.on("session_before_compact", (event, ctx) =>
+                coordinator.beforeCompact(event, ctx),
+              );
+            },
+          ],
+        },
+      );
       const { session } = await harness.createSession();
-      const lowStream = vi.fn(() => {
-        session.abortCompaction();
-        const stream = createAssistantMessageEventStream();
-        stream.end(fauxAssistantMessage("", { stopReason: "aborted" }));
-        return stream;
-      });
-      harness.modelRuntime.registerProvider("compaction-low-test", {
-        api: "openai-completions",
-        apiKey: "fixture-key",
-        streamSimple: lowStream,
-        models: [{ ...harness.model, id: "low" }],
-      });
-      // The native adapter is local; neither native capture nor trigger uses HTTP.
       harness.modelRuntime.registerProvider("openai-codex", {
         api: "openai-codex-responses",
         apiKey: "fixture-key",
@@ -108,43 +94,35 @@ describe("manual compaction cancellation", () => {
           { ...harness.model, id: "native", api: "openai-codex-responses" },
         ],
       });
-      const resolveModel = vi.spyOn(harness.modelRuntime, "resolveModel");
       try {
         await session.bindExtensions({ mode: "json", uiContext: {} as never });
-        if (route !== "instructed") {
-          await session.setModel(
-            harness.modelRuntime.getModel("openai-codex", "native")!,
-          );
-        }
+        await session.setModel(
+          harness.modelRuntime.getModel("openai-codex", "native")!,
+        );
         seedCompaction(session.sessionManager);
         const original = session.sessionManager.getBranch();
-        await expect(
-          session.compact(
-            route === "instructed" ? "Keep decisions" : undefined,
-          ),
-        ).rejects.toThrow("Compaction cancelled");
-        expect(lowStream).toHaveBeenCalledTimes(
-          route === "already-aborted" ? 0 : 1,
-        );
-        expect(adapter.compact).toHaveBeenCalledTimes(
-          route === "native-failure" ? 1 : 0,
-        );
-        expect(adapter.capture).toHaveBeenCalledTimes(
-          route === "native-failure" ? 1 : 0,
-        );
-        expect(resolveModel).not.toHaveBeenCalled();
-        expect(harness.faux.state.callCount).toBe(0);
-        expect(session.sessionManager.getBranch()).toEqual(original);
-        if (route === "native-failure") {
+        if (route === "cancelled native attempt") {
+          await expect(session.compact()).rejects.toThrow(
+            "Compaction cancelled",
+          );
+          expect(harness.faux.state.callCount).toBe(0);
+          expect(session.sessionManager.getBranch()).toEqual(original);
+        } else {
+          await expect(session.compact()).resolves.toMatchObject({
+            summary: expect.stringContaining("active-model summary"),
+          });
+          expect(harness.faux.state.callCount).toBe(1);
+        }
+        expect(adapter.compact).toHaveBeenCalledOnce();
+        if (route === "initial native failure") {
           expect(reportNativeFailure).toHaveBeenCalledWith(
             "transport failed",
-            "cancelled",
+            "pi",
           );
         } else {
           expect(reportNativeFailure).not.toHaveBeenCalled();
         }
       } finally {
-        resolveModel.mockRestore();
         await session.extensionRunner.emit({
           type: "session_shutdown",
           reason: "quit",
@@ -153,57 +131,6 @@ describe("manual compaction cancellation", () => {
       }
     },
   );
-
-  it("still runs Pi's active-model fallback after a non-cancelled low-model failure", async () => {
-    const coordinator = createCompactionCoordinator({
-      low: { model: "compaction-low-test/low", thinking: "off" },
-      configPath: "fixture.json",
-    });
-    const harness = await createManagedSessionHarness(
-      [fauxAssistantMessage("active-model summary")],
-      {
-        extensionFactories: [
-          (pi) => {
-            pi.on("session_before_compact", (event, ctx) =>
-              coordinator.beforeCompact(event, ctx),
-            );
-          },
-        ],
-      },
-    );
-    const lowStream = vi.fn(() => {
-      const stream = createAssistantMessageEventStream();
-      stream.end(
-        fauxAssistantMessage("", {
-          stopReason: "error",
-          errorMessage: "fixture failure",
-        }),
-      );
-      return stream;
-    });
-    harness.modelRuntime.registerProvider("compaction-low-test", {
-      api: "openai-completions",
-      apiKey: "fixture-key",
-      streamSimple: lowStream,
-      models: [{ ...harness.model, id: "low" }],
-    });
-    const { session } = await harness.createSession();
-    try {
-      await session.bindExtensions({ mode: "json", uiContext: {} as never });
-      seedCompaction(session.sessionManager);
-      await expect(session.compact("Keep decisions")).resolves.toMatchObject({
-        summary: expect.stringContaining("active-model summary"),
-      });
-      expect(lowStream).toHaveBeenCalledOnce();
-      expect(harness.faux.state.callCount).toBe(1);
-    } finally {
-      await session.extensionRunner.emit({
-        type: "session_shutdown",
-        reason: "quit",
-      });
-      session.dispose();
-    }
-  });
 });
 
 function seedCompaction(manager: SessionManager) {

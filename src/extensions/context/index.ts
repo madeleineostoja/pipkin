@@ -2,11 +2,9 @@ import {
   getAgentDir,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
-import { loadPipkinConfig, presetIssue } from "#lib/config";
 import { join } from "node:path";
 import {
   createOutputScope,
-  inheritedOutputScope,
   bindOutputScope,
   type OutputScope,
 } from "./retained-output.ts";
@@ -21,14 +19,10 @@ import { createPruningFlow } from "./pruning.ts";
 import { registerOutputTools } from "./recall.ts";
 
 export default function (pi: ExtensionAPI): void {
-  const config = loadPipkinConfig(getAgentDir());
   const pruning = createPruningFlow();
   let scope: OutputScope | undefined;
   let unbind: (() => void) | undefined;
   const compaction = createCompactionCoordinator({
-    low: config.config.models.low,
-    lowIssue: presetIssue(config, "low")?.message,
-    configPath: config.path,
     tools: () => {
       const active = new Set(pi.getActiveTools());
       return pi
@@ -54,9 +48,7 @@ export default function (pi: ExtensionAPI): void {
     unbind?.();
     scope?.close();
     scope?.release();
-    scope =
-      inheritedOutputScope(pi.events, ctx) ??
-      createOutputScope(join(getAgentDir(), "pipkin", "outputs"), ctx);
+    scope = createOutputScope(join(getAgentDir(), "pipkin", "outputs"), ctx);
     unbind = bindOutputScope(pi.events, scope);
     compaction.sessionStart();
     pruning.sessionStart(ctx);

@@ -20,7 +20,8 @@ const target = Type.Union(
     Type.Object(
       {
         kind: Type.Literal("ref", {
-          description: "Resolve an opaque ref returned by browser_snapshot.",
+          description:
+            "Resolve an opaque ref returned by headless_browser_snapshot.",
         }),
         value: targetValue(
           "Live snapshot ref, at most 1,000 characters; do not invent or modify it.",
@@ -173,7 +174,7 @@ const tabId = Type.String({
   minLength: 1,
   maxLength: LIMITS.tabChars,
   description:
-    "Existing opaque tab ID from browser_tabs, at most 128 characters.",
+    "Existing opaque tab ID from headless_browser_tabs, at most 128 characters.",
 });
 const object = <T extends Record<string, TSchema>>(properties: T) =>
   Type.Object(properties, { additionalProperties: false });

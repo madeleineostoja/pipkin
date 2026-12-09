@@ -1,28 +1,23 @@
-import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import type {
   AgentSession,
   AgentToolResult,
   ExtensionAPI,
   ExtensionContext,
+  ExtensionToolContext,
   SessionStats,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import {
   createAgentSession,
   createEventBus,
-  SettingsManager,
+  getAgentDir,
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   SessionManager,
   truncateHead,
 } from "@earendil-works/pi-coding-agent";
-import {
-  outputScope,
-  prepareOutputChild,
-  type PromotionLease,
-} from "#context/retained-output";
-import { WORKER_DOC_TOOLS } from "./worker-docs.js";
+import { inheritMcpTools } from "./worker-mcp.js";
 import { createChildResourceLoader } from "./worker-resources.js";
 import {
   toolCallRenderer,
@@ -30,19 +25,21 @@ import {
 } from "#lib/ui/tool-result-renderer";
 import { parseModelRef } from "#lib/model-ref";
 import { recordedUsage } from "#lib/recorded-usage";
-import { prepareSandboxChild, type SandboxWriteMode } from "#sandbox/runtime";
+import { prepareSandboxChild } from "#sandbox/runtime";
 import type { ModelPreset, ThinkingLevel } from "#lib/config";
-import { Type, type Static, type TSchema } from "typebox";
+import { Type, type Static } from "typebox";
 import type { Model } from "@earendil-works/pi-ai";
 import type { Api } from "@earendil-works/pi-ai";
 import {
-  PUBLIC_AGENT_PROFILES,
+  loadRoleInstructions,
   PUBLIC_BUILTIN_TYPES,
-  type AgentProfile,
-  type PromptMode,
   type PublicBuiltinType,
 } from "./agent-profiles.js";
-import { resolveChildToolNames, type ToolAccessIntent } from "./tool-policy.js";
+import {
+  isMcpToolName,
+  MCP_RESOURCE_TOOLS,
+  resolveChildToolNames,
+} from "./tool-policy.js";
 import {
   chronologicalInspectionRecords,
   immutableInspection,
@@ -62,7 +59,6 @@ export type {
   InspectionRecord,
   RuntimeInspection,
 } from "./inspection.js";
-export type { PromptMode } from "./agent-profiles.js";
 
 export type SubagentRuntimeStatus =
   | "queued"
@@ -72,7 +68,6 @@ export type SubagentRuntimeStatus =
   | "stopped";
 
 export type ExtensionBindingStatus = "bound" | "unbound";
-export type ImplementWorkerRole = "planner" | "implementer" | "reviewer";
 
 export type RuntimeTimestamps = {
   queuedAt: string;
@@ -84,20 +79,9 @@ export type RuntimeTimestamps = {
 export type RuntimeOwner =
   | string
   | {
-      kind: "public" | "internal";
-      name: string;
-    }
-  | {
-      kind: "pipkin:implement";
-      runId: string;
-      role: ImplementWorkerRole;
-      taskId?: string;
-    }
-  | {
       kind: "nested";
       parentId: string;
       tool: string;
-      parentOwner?: RuntimeOwner;
     };
 
 export type RuntimeContextUsage = {
@@ -168,8 +152,6 @@ export type QueueSubagentInput = {
   extensionBinding?: ExtensionBindingStatus;
 };
 
-export type ManagedAgentMode = "foreground" | "background";
-
 export type PublicSubagentWaitOutcome =
   | "snapshot"
   | "terminal"
@@ -189,47 +171,17 @@ export type ExploreToolParams = {
   breadth?: ExploreBreadth;
 };
 
-export type ManagedCompletion<TSchemaValue extends TSchema = TSchema> = {
-  description: string;
-  schema: TSchemaValue;
-  label?: string;
-};
-
-export type RunManagedAgentInput<
-  TSchemaValue extends TSchema | undefined = undefined,
-> = {
-  type: string;
+export type RunPublicAgentInput = {
+  type: PublicBuiltinType;
   prompt: string;
   description?: string;
   cwd: string;
   model?: string;
   thinking?: ThinkingLevel;
-  mode?: ManagedAgentMode;
-  ctx: ExtensionContext;
+  mode?: "foreground" | "background";
+  ctx: ExtensionContext & Partial<Pick<ExtensionToolContext, "tools">>;
   signal?: AbortSignal;
   owner?: RuntimeOwner;
-  tools?: string[];
-  excludeTools?: string[];
-  inheritedActiveTools?: string[];
-  toolAccess?: ToolAccessIntent;
-  noTools?: boolean;
-  systemPrompt?: string;
-  systemPromptMode?: PromptMode;
-  sandboxWriteMode?: SandboxWriteMode;
-  finalizeOutput?: (
-    snapshot: RuntimeSnapshot,
-    lease: PromotionLease,
-  ) => Promise<void>;
-  completion?: ManagedCompletion<
-    TSchemaValue extends TSchema ? TSchemaValue : TSchema
-  >;
-};
-
-export type RunPublicAgentInput = Omit<
-  RunManagedAgentInput,
-  "type" | "completion"
-> & {
-  type: PublicBuiltinType;
 };
 
 type RuntimeRecord = Omit<RuntimeSnapshot, "timestamps"> &
@@ -250,18 +202,6 @@ type RuntimeRecord = Omit<RuntimeSnapshot, "timestamps"> &
     initialization?: Promise<void>;
     resolveInitialization?: () => void;
     finalization?: Promise<RuntimeSnapshot>;
-    outputChild?: ReturnType<typeof prepareOutputChild>;
-    finalizeOutput?: RunManagedAgentInput["finalizeOutput"];
-    completion?: {
-      definition: ManagedCompletion;
-      accepted: boolean;
-      payload?: unknown;
-      submissionTurn?: boolean;
-      stopReason?: string;
-      callStatus?: "seen" | "rejected" | "truncated";
-    };
-    callerExcludedTools: string[];
-    selectedToolNames?: string[];
     inspectListeners: Set<RuntimeSubscriptionListener>;
   };
 
@@ -305,54 +245,19 @@ type RuntimeManager = {
   nextScope: number;
 };
 const publicTypes = new Set<string>(PUBLIC_BUILTIN_TYPES);
-const papercutEligibleTypes = new Set<string>([
-  ...PUBLIC_BUILTIN_TYPES,
-  "pipkin:implement:planner",
-  "pipkin:implement:implementer",
-  "pipkin:implement:reviewer",
-]);
 const sessionStartReasons = new Set(["startup", "new", "resume", "fork"]);
 const retirementShutdownReasons = new Set(["quit", "new", "resume", "fork"]);
 
-const defaultSystemPromptMode: PromptMode = "append";
 const EXPLORE_TOOL_INACTIVITY_MS = 120_000;
 const EXPLORE_TOOL_INACTIVITY_POLL_MS = 10_000;
 const AGENT_OUTPUT_TRUNCATION_NOTICE =
   "\n\n[Agent output truncated. Continue with direct reads/searches.]";
-export const MANAGED_COMPLETION_TOOL_NAME = "pi_managed_complete";
-const exploreEligibleTypes = new Set([
-  "General",
-  "Review",
-  "general-purpose",
-  "Implement",
-  "Reviewer",
-  "reviewer",
-  "pipkin:implement:implementer",
-  "pipkin:implement:reviewer",
-]);
-
 function now(): string {
   return new Date().toISOString();
 }
 
 function agentIdSlug(input: QueueSubagentInput): string {
-  if (input.type === "Explore") {
-    return "explore";
-  }
-  if (input.type === "Review") {
-    return "review";
-  }
-  if (
-    typeof input.owner === "object" &&
-    input.owner.kind === "pipkin:implement"
-  ) {
-    return input.owner.role;
-  }
-  const role = input.type
-    .replace(/^pipkin:implement:/, "")
-    .toLocaleLowerCase()
-    .match(/(?:planner|implementer|reviewer|explore|review|agent)/)?.[0];
-  return role ?? "agent";
+  return isPublicBuiltinType(input.type) ? input.type.toLowerCase() : "agent";
 }
 
 class PublicWaitCancelledError extends Error {
@@ -620,10 +525,6 @@ function isPublicBuiltinType(type: string): type is PublicBuiltinType {
   return publicTypes.has(type);
 }
 
-function publicAgentProfile(type: string): AgentProfile | undefined {
-  return isPublicBuiltinType(type) ? PUBLIC_AGENT_PROFILES[type] : undefined;
-}
-
 function isNestedOwner(
   owner: RuntimeOwner,
 ): owner is Extract<RuntimeOwner, { kind: "nested" }> {
@@ -631,26 +532,7 @@ function isNestedOwner(
 }
 
 function isExploreEligible(type: string): boolean {
-  return exploreEligibleTypes.has(type) && type !== "Explore";
-}
-
-function isPapercutEligible(type: string): boolean {
-  return papercutEligibleTypes.has(type);
-}
-
-function resolveSystemPromptInput<TSchemaValue extends TSchema | undefined>(
-  input: RunManagedAgentInput<TSchemaValue>,
-): { prompt: string; mode: PromptMode } | undefined {
-  const profile = publicAgentProfile(input.type);
-  const prompt = input.systemPrompt ?? profile?.systemPrompt;
-  if (prompt === undefined) {
-    return undefined;
-  }
-  return {
-    prompt,
-    mode:
-      input.systemPromptMode ?? profile?.promptMode ?? defaultSystemPromptMode,
-  };
+  return type === "Review";
 }
 
 function resolveModelRef(
@@ -696,7 +578,6 @@ function buildExplorePrompt(params: ExploreToolParams): string {
   return [
     "You are a repository-preserving nested Explore child. Answer the parent agent's bounded codebase exploration question.",
     "Inspect and verify only; leave the repository unchanged. Do not spawn agents or invoke explore recursively.",
-    "Use LSP operations when available for targeted language-semantic relationships that text search may miss. Use search for broad, literal, or non-semantic discovery and reads for surrounding behavior. Combine them when useful, and fall back to search and reads when LSP is unavailable or incomplete.",
     `Breadth: ${params.breadth ?? "medium"}`,
     "Lead with conclusions, then provide relevant evidence with absolute file paths and enough context for the parent to continue with targeted reads.",
     "",
@@ -961,7 +842,6 @@ export class SubagentRuntime {
       updatedAt: timestamp,
       steeringQueue: [],
       activity: [],
-      callerExcludedTools: [],
       inspectListeners: new Set(),
     };
     this.#records.set(id, record);
@@ -975,54 +855,27 @@ export class SubagentRuntime {
         `Unsupported public subagent type ${input.type}. Use Explore or Review.`,
       );
     }
-    return this.runManagedAgent({
-      ...input,
-      owner: input.owner ?? "public-tool",
-      description: input.description ?? `${input.type} task`,
-    });
-  }
-
-  async runManagedAgent<TSchemaValue extends TSchema | undefined = undefined>(
-    input: RunManagedAgentInput<TSchemaValue>,
-  ): Promise<
-    RuntimeSnapshot<
-      TSchemaValue extends TSchema ? Static<TSchemaValue> : unknown
-    >
-  > {
     if (input.prompt.trim() === "") {
       throw new Error("Agent prompt must not be empty");
     }
+    const instructions = loadRoleInstructions(getAgentDir(), input.type);
     const queued = this.queue({
-      owner: input.owner ?? "internal",
+      owner: input.owner ?? "public-tool",
       type: input.type,
-      description: input.description ?? input.prompt.slice(0, 120),
+      description: input.description ?? `${input.type} task`,
       cwd: input.cwd,
       model: input.model,
       thinking: input.thinking,
       extensionBinding: "unbound",
     });
     const record = this.#requireRecord(queued.id);
-    if (input.completion) {
-      record.completion = {
-        definition: input.completion,
-        accepted: false,
-      };
-    }
-    record.finalizeOutput = input.finalizeOutput;
-    record.callerExcludedTools = [...new Set(input.excludeTools)];
     this.start(record.id);
-    const running = this.#runRecord(record, input);
+    const running = this.#runRecord(record, input, instructions);
     if (input.mode === "background") {
       void running;
-      return projectSnapshot(record) as RuntimeSnapshot<
-        TSchemaValue extends TSchema ? Static<TSchemaValue> : unknown
-      >;
+      return projectSnapshot(record);
     }
-    return running as Promise<
-      RuntimeSnapshot<
-        TSchemaValue extends TSchema ? Static<TSchemaValue> : unknown
-      >
-    >;
+    return running;
   }
 
   createExploreTool(parent: RuntimeSnapshot): ToolDefinition {
@@ -1031,8 +884,7 @@ export class SubagentRuntime {
       exposure: "direct",
       namespace: {
         name: "agents",
-        description:
-          "Delegate bounded exploration and review to managed agents.",
+        description: "Delegate bounded exploration and independent review.",
       },
       label: "explore",
       description:
@@ -1102,7 +954,7 @@ export class SubagentRuntime {
       if (!explore) {
         throw new Error("Pipkin config is missing a valid low model preset.");
       }
-      const started = await this.runManagedAgent({
+      const started = await this.runPublicAgent({
         type: "Explore",
         prompt: buildExplorePrompt(params),
         description: `explore: ${params.question.trim().slice(0, 100)}`,
@@ -1112,20 +964,7 @@ export class SubagentRuntime {
         mode: "background",
         ctx,
         signal: timeout.signal,
-        toolAccess: "repository-read-only",
-        sandboxWriteMode: "repository-read-only",
-        inheritedActiveTools: this.#selectedToolNamesFor(parent.id),
-        excludeTools: this.#callerExcludedToolsFor(parent.id),
-        owner:
-          typeof parent.owner === "object" &&
-          parent.owner.kind === "pipkin:implement"
-            ? {
-                kind: "nested",
-                parentId: parent.id,
-                tool: "explore",
-                parentOwner: parent.owner,
-              }
-            : { kind: "nested", parentId: parent.id, tool: "explore" },
+        owner: { kind: "nested", parentId: parent.id, tool: "explore" },
       });
       let lastObservedActivityMs: number | undefined;
       const updateActivityBaseline = (snapshot: RuntimeSnapshot) => {
@@ -1169,7 +1008,7 @@ export class SubagentRuntime {
       return exploreResult({
         ok: false,
         status: "failed",
-        text: "Explore unavailable; continue with direct reads/searches.",
+        text: "Explore unavailable. Continue with direct reads/searches.",
         truncated: false,
         error: {
           code: "unavailable",
@@ -1481,9 +1320,10 @@ export class SubagentRuntime {
       });
   }
 
-  async #runRecord<TSchemaValue extends TSchema | undefined>(
+  async #runRecord(
     record: RuntimeRecord,
-    input: RunManagedAgentInput<TSchemaValue>,
+    input: RunPublicAgentInput,
+    instructions: string | undefined,
   ): Promise<RuntimeSnapshot> {
     const abort = () => {
       if (this.#isCurrentRecord(record) && !isTerminal(record.status)) {
@@ -1500,80 +1340,52 @@ export class SubagentRuntime {
     let releaseSandboxChild: { dispose: () => void } | undefined;
     try {
       const { model } = resolveModelRef(input.ctx, record.model);
-      const parentActiveTools = input.inheritedActiveTools ?? [
-        ...(this.pi.getActiveTools?.() ?? []),
-        ...(this.pi.getAllTools?.() ?? [])
+      const invokingWorker = isNestedOwner(record.owner)
+        ? this.#records.get(record.owner.parentId)?.session
+        : undefined;
+      const declared =
+        invokingWorker?.getActiveToolNames() ??
+        this.pi.getActiveTools?.() ??
+        [];
+      const catalogue =
+        invokingWorker?.getAllTools() ?? this.pi.getAllTools?.() ?? [];
+      const inheritedTools = input.ctx.tools?.map((tool) => tool.name) ?? [
+        ...declared,
+        ...catalogue
           .filter(
             (tool) =>
               tool.exposure === "deferred" || tool.exposure === "codemode",
           )
           .map((tool) => tool.name),
       ];
+      const mcpTools = inheritMcpTools(input.ctx, catalogue);
+      // Pi's model-only discovery tools are absent from ExtensionToolContext.tools.
+      const discovery = declared.filter(
+        (name) => name === "codemode" || name === "tool_search",
+      );
       const nested = isNestedOwner(record.owner);
-      const promptInput = resolveSystemPromptInput(input);
       const childEventBus = createEventBus();
-      if (this.pi.events) {
-        record.outputChild = prepareOutputChild(
-          outputScope(this.pi.events),
-          childEventBus,
-          randomUUID(),
-        );
-      }
       releaseSandboxChild = this.pi.events
         ? prepareSandboxChild(
             this.pi.events,
             childEventBus,
-            input.sandboxWriteMode ??
-              (publicAgentProfile(record.type) || nested
-                ? "repository-read-only"
-                : "workspace-write"),
+            "repository-read-only",
           )
         : undefined;
+      const allowExplore = isExploreEligible(record.type) && !nested;
+      const tools = resolveChildToolNames({
+        parentActiveTools: [
+          ...inheritedTools.filter((name) => !isMcpToolName(name)),
+          ...mcpTools.map(({ name }) => name),
+          ...discovery,
+        ],
+        allowExplore,
+      });
       const resources = await createChildResourceLoader({
         cwd: record.cwd,
-        promptInput,
+        instructions,
         eventBus: childEventBus,
-      });
-      const allowExplore = isExploreEligible(record.type) && !nested;
-      const toolAccess =
-        input.toolAccess ??
-        (publicAgentProfile(record.type) || nested
-          ? "repository-read-only"
-          : "inherit");
-      let selectedTools = input.noTools
-        ? record.completion
-          ? [MANAGED_COMPLETION_TOOL_NAME]
-          : []
-        : resolveChildToolNames({
-            parentActiveTools,
-            ...(input.tools === undefined ? {} : { tools: input.tools }),
-            callerExcludedTools: record.callerExcludedTools,
-            access: toolAccess,
-            allowExplore,
-            allowPapercut: isPapercutEligible(record.type),
-            completion: record.completion !== undefined,
-          });
-      if (!input.noTools) {
-        selectedTools.push(
-          ...["codemode", "tool_search"].filter(
-            (name) => !record.callerExcludedTools.includes(name),
-          ),
-        );
-        selectedTools.push(
-          ...WORKER_DOC_TOOLS.filter(
-            (name) => !record.callerExcludedTools.includes(name),
-          ),
-        );
-      }
-      selectedTools = [...new Set(selectedTools)];
-      record.selectedToolNames = selectedTools;
-      const settingsManager = SettingsManager.create(
-        record.cwd,
-        resources.agentDir,
-      );
-      settingsManager.applyOverrides({
-        defaultTools: ["+codemode", "+tool_search"],
-        codemode: { mode: "on" },
+        projectTrusted: input.ctx.isProjectTrusted?.() ?? false,
       });
       const createSessionOptions = {
         cwd: record.cwd,
@@ -1584,9 +1396,15 @@ export class SubagentRuntime {
           : { thinkingLevel: record.thinking }),
         agentDir: resources.agentDir,
         resourceLoader: resources.resourceLoader,
-        settingsManager,
-        tools: selectedTools,
-        customTools: this.#customToolsFor(record),
+        settingsManager: resources.settingsManager,
+        tools,
+        // Pi's allowlist does not filter MCP unless it names a server tool.
+        // In particular, inheriting resources alone must not expose tool calls.
+        excludeTools: [
+          ...(tools.some((name) => name.startsWith("mcp__")) ? [] : ["mcp__*"]),
+          ...MCP_RESOURCE_TOOLS.filter((name) => !tools.includes(name)),
+        ],
+        customTools: [...(this.#customToolsFor(record) ?? []), ...mcpTools],
       };
       let session: AgentSession | undefined;
       try {
@@ -1790,7 +1608,18 @@ export class SubagentRuntime {
         return record.finalization ?? projectSnapshot(record);
       }
       record.extensionBinding = "bound";
-      this.#setChildActiveTools(initializedSession, selectedTools);
+      const indirect = new Set(
+        initializedSession
+          .getAllTools()
+          .filter(
+            (tool) =>
+              tool.exposure === "deferred" || tool.exposure === "codemode",
+          )
+          .map((tool) => tool.name),
+      );
+      initializedSession.setActiveToolsByName(
+        tools.filter((name) => !indirect.has(name)),
+      );
       if (!this.#isCurrentRecord(record) || isTerminal(record.status)) {
         return record.finalization ?? projectSnapshot(record);
       }
@@ -1807,13 +1636,6 @@ export class SubagentRuntime {
       }
       if (session.state.errorMessage) {
         this.fail(record.id, session.state.errorMessage);
-        return record.finalization ?? projectSnapshot(record);
-      }
-      if (record.completion && !record.completion.accepted) {
-        this.fail(
-          record.id,
-          `Managed agent settled without accepted ${MANAGED_COMPLETION_TOOL_NAME} (stopReason=${record.completion.stopReason ?? "unknown"}, call=${record.completion.callStatus ?? "missing"}).`,
-        );
         return record.finalization ?? projectSnapshot(record);
       }
       const result = session.getLastAssistantText() ?? "";
@@ -1847,50 +1669,7 @@ export class SubagentRuntime {
     if (isExploreEligible(record.type) && !isNestedOwner(record.owner)) {
       tools.push(this.createExploreTool(projectSnapshot(record)));
     }
-    if (record.completion) {
-      tools.push(this.#managedCompletionTool(record));
-    }
     return tools.length > 0 ? tools : undefined;
-  }
-
-  #managedCompletionTool(record: RuntimeRecord): ToolDefinition {
-    const completion = record.completion;
-    if (!completion) {
-      throw new Error("Managed completion tool requested without a contract.");
-    }
-    return {
-      name: MANAGED_COMPLETION_TOOL_NAME,
-      label: completion.definition.label ?? "Complete managed task",
-      description: `${completion.definition.description} Final-action submission: acceptance terminates this worker; no further work can follow.`,
-      parameters: completion.definition.schema,
-      executionMode: "sequential",
-      exposure: "model-only",
-      execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
-        if (completion.accepted) {
-          throw new Error("Managed completion has already been accepted.");
-        }
-        if (isTerminal(record.status)) {
-          throw new Error(
-            `Managed agent ${record.id} is already ${record.status}.`,
-          );
-        }
-        const payload = copyTerminalValue(params);
-        completion.accepted = true;
-        completion.payload = payload;
-        this.complete(record.id, payload);
-        ctx.abort();
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Managed completion accepted.",
-            },
-          ],
-          details: payload,
-          terminate: true,
-        };
-      },
-    };
   }
 
   #appendWorkerUsage(session: AgentSession, record: RuntimeRecord): void {
@@ -1940,42 +1719,8 @@ export class SubagentRuntime {
           // An accounting write failure must not affect the result or disposal.
         }
       }
-      try {
-        if (record?.finalizeOutput && record.outputChild) {
-          await record.finalizeOutput(
-            projectSnapshot(record),
-            record.outputChild.takeLease(),
-          );
-        }
-      } catch {
-        if (record) {
-          record.status = "failed";
-          record.error = "Worker output handoff failed.";
-        }
-      } finally {
-        try {
-          session.dispose();
-        } finally {
-          record?.outputChild?.dispose();
-          if (record) {
-            record.outputChild = undefined;
-          }
-        }
-      }
+      session.dispose();
     }
-  }
-
-  #setChildActiveTools(session: AgentSession, selectedTools: string[]): void {
-    session.setActiveToolsByName(selectedTools);
-  }
-
-  #callerExcludedToolsFor(parentId: string): string[] {
-    return [...(this.#records.get(parentId)?.callerExcludedTools ?? [])];
-  }
-
-  #selectedToolNamesFor(parentId: string): string[] | undefined {
-    const selected = this.#records.get(parentId)?.selectedToolNames;
-    return selected === undefined ? undefined : [...selected];
   }
 
   async #drainSteering(record: RuntimeRecord): Promise<void> {
@@ -2063,29 +1808,7 @@ export class SubagentRuntime {
       const isFinalResult =
         !hasToolCalls && context.message.stopReason === "stop";
       const inheritedDecision = await inheritedBoundary?.(context, signal);
-      const completion = record.completion;
-      if (completion) {
-        completion.stopReason = context.message.stopReason;
-        if (
-          context.message.content.some(
-            (block) =>
-              block.type === "toolCall" &&
-              block.name === MANAGED_COMPLETION_TOOL_NAME,
-          )
-        ) {
-          completion.callStatus =
-            context.message.stopReason === "length"
-              ? "truncated"
-              : context.toolResults.some(
-                    (result) =>
-                      result.toolName === MANAGED_COMPLETION_TOOL_NAME &&
-                      result.isError,
-                  )
-                ? "rejected"
-                : "seen";
-        }
-      }
-      if (!isFinalResult && !completion?.submissionTurn) {
+      if (!isFinalResult) {
         return inheritedDecision || undefined;
       }
 
@@ -2094,23 +1817,6 @@ export class SubagentRuntime {
       record.canSteer = false;
       await record.steeringDraining;
       this.#clearSessionQueue(session);
-      if (
-        isFinalResult &&
-        completion &&
-        !completion.accepted &&
-        !completion.submissionTurn &&
-        !signal?.aborted &&
-        this.#isCurrentRecord(record) &&
-        !isTerminal(record.status)
-      ) {
-        completion.submissionTurn = true;
-        session.agent.steer({
-          role: "user",
-          content: `Submit the result you already prepared by calling ${MANAGED_COMPLETION_TOOL_NAME} now. Do not repeat the work or respond in prose.`,
-          timestamp: Date.now(),
-        });
-        return { action: "continue" };
-      }
       return { action: "end" };
     };
   }
@@ -2195,13 +1901,8 @@ export class SubagentRuntime {
 
   #markStopped(record: RuntimeRecord, error: string): void {
     const timestamp = now();
-    if (record.completion?.accepted) {
-      record.status = "completed";
-      record.result = record.completion.payload;
-    } else {
-      record.status = "stopped";
-      record.error = error;
-    }
+    record.status = "stopped";
+    record.error = error;
     record.completedAt = timestamp;
     record.updatedAt = timestamp;
   }
@@ -2300,8 +2001,6 @@ export class SubagentRuntime {
           record.session = undefined;
         }
       }
-      record.outputChild?.dispose();
-      record.outputChild = undefined;
       record.cleanupComplete = true;
       const finalSnapshot = projectSnapshot(record);
       record.retainedInspection = immutableInspection({

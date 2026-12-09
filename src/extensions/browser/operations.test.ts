@@ -98,7 +98,7 @@ function fixture() {
     owner,
   );
   const call = async (name: string, input: unknown, signal?: AbortSignal) => {
-    const tool = tools.get(`browser_${name}`)!;
+    const tool = tools.get(`headless_browser_${name}`)!;
     const result = await tool.execute(
       "fixture",
       input,
@@ -182,7 +182,7 @@ describe("Browser structured operations", () => {
     };
     try {
       for (const action of ["fill", "type", "select"] as const) {
-        const tool = f.tools.get(`browser_${action}`)!;
+        const tool = f.tools.get(`headless_browser_${action}`)!;
         for (const input of [
           { value: "private-value", values: ["private-value"] },
           {
