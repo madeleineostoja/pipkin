@@ -7,6 +7,7 @@ export const expectedExtensions = [
   "./src/extensions/guidance/index.ts",
   "./src/extensions/lsp/index.ts",
   "./src/extensions/processes/index.ts",
+  "./src/extensions/babysit/index.ts",
   "./src/extensions/history/index.ts",
   "./src/extensions/web/index.ts",
   "./src/extensions/browser/index.ts",
@@ -29,6 +30,7 @@ export const expectedTools = {
   process_inspect: "processes",
   process_wait: "processes",
   process_stop: "processes",
+  babysit_work: "babysit",
   history_search: "history",
   history_read: "history",
   web_fetch: "web",
@@ -71,6 +73,7 @@ export const expectedCommands = {
   sandbox: "sandbox",
   readonly: "readonly",
   processes: "processes",
+  babysit: "babysit",
   history: "history",
   papercuts: "papercuts",
 };

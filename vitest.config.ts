@@ -10,6 +10,7 @@ const features = [
   "guidance",
   "lsp",
   "processes",
+  "babysit",
   "history",
   "web",
   "browser",

@@ -460,6 +460,20 @@ function projectFiles(directory: string): string[] {
 }
 
 describe("Pipkin bundle", () => {
+  it("publishes Babysit Activity after the session starts", async () => {
+    const fixture = await loadBundle();
+    const events: unknown[] = [];
+    fixture.eventBus.on("pipkin:ui:activity:v1", (event) => events.push(event));
+    const { runner } = await createBundleRunner(fixture);
+    expect(events).toContainEqual(
+      expect.objectContaining({ source: "babysit", operation: "replace" }),
+    );
+    await runner.emit({ type: "session_shutdown", reason: "quit" });
+    expect(events).toContainEqual(
+      expect.objectContaining({ source: "babysit", operation: "clear" }),
+    );
+  });
+
   it("loads the fixed complete manifest inventory with source provenance", async () => {
     const fixture = await loadBundle();
     expect(manifest.pi.extensions).toEqual(expectedExtensions);
@@ -480,7 +494,7 @@ describe("Pipkin bundle", () => {
     );
     expect(
       provenanceMap(fixture.result.extensions, "messageRenderers"),
-    ).toEqual(expectedProvenance({}));
+    ).toEqual(expectedProvenance({ babysit: "babysit" }));
     expect(provenanceMap(fixture.result.extensions, "entryRenderers")).toEqual(
       expectedProvenance({
         "pipkin.context.compaction-failure.v1": "context",

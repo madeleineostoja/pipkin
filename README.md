@@ -40,6 +40,7 @@ Set the `utility` model preset for automatic session naming. Enable native `code
 - **Readonly** independently queues confirmations before resolved `edit` and `write` calls.
 - **Context** conservatively prunes consumed stale or superseded tool output through native boundary edits, uses Pi’s current model for textual compaction, uses server checkpoints for eligible Codex OAuth sessions with visible fallback diagnostics and bounded replay failure reasons/recovery guidance, and preserves original results and immutable execution evidence for `read_output`.
 - **Processes** runs foreground non-interactive commands while the main agent continues independent work.
+- **[Babysit](docs/features/babysit.md)** watches the checked-out GitHub PR, investigates failures and feedback, and hands it back when it is ready to merge.
 
 [Safety →](docs/features/safety.md) · [Context →](docs/features/context.md)
 
@@ -71,13 +72,14 @@ Native Pi owns MCP configuration, authentication, discovery, and `/mcp`, includi
 
 ### Slash commands
 
-| Command               | Purpose                                                                   |
-| --------------------- | ------------------------------------------------------------------------- |
-| `/sandbox [on\|off]`  | Inspect or change Sandbox mode for the current session                    |
-| `/readonly [on\|off]` | Inspect or change confirmation for `edit` and `write`                     |
-| `/processes`          | Inspect and stop current-session managed processes                        |
-| `/history`            | Report project History storage or rebuild its index                       |
-| `/papercuts`          | Browse, discuss one finding with the agent, close, and clean up Papercuts |
+| Command               | Purpose                                                                          |
+| --------------------- | -------------------------------------------------------------------------------- |
+| `/sandbox [on\|off]`  | Inspect or change Sandbox mode for the current session                           |
+| `/readonly [on\|off]` | Inspect or change confirmation for `edit` and `write`                            |
+| `/processes`          | Inspect and stop current-session managed processes                               |
+| `/babysit`            | Tend the checked-out GitHub PR; see [Babysit controls](docs/features/babysit.md) |
+| `/history`            | Report project History storage or rebuild its index                              |
+| `/papercuts`          | Browse, discuss one finding with the agent, close, and clean up Papercuts        |
 
 Native Pi separately supplies `/mcp` for server management and authentication.
 

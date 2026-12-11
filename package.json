@@ -29,6 +29,7 @@
       "./src/extensions/guidance/index.ts",
       "./src/extensions/lsp/index.ts",
       "./src/extensions/processes/index.ts",
+      "./src/extensions/babysit/index.ts",
       "./src/extensions/history/index.ts",
       "./src/extensions/web/index.ts",
       "./src/extensions/browser/index.ts",

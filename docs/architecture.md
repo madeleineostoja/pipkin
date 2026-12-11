@@ -14,10 +14,11 @@ The root manifest loads one complete bundle:
 6. Guidance
 7. LSP
 8. Processes
-9. History
-10. Web Fetch
-11. Headless Browser
-12. Papercuts
+9. Babysit
+10. History
+11. Web Fetch
+12. Headless Browser
+13. Papercuts
 
 Order is a runtime contract. Sandbox and Readonly form the safety prefix. Processes follows LSP. Headless Browser follows Web Fetch and owns isolated rendered-page state. Papercuts follows Headless Browser.
 
@@ -40,7 +41,7 @@ Cross-feature coupling is explicit, narrow, typed, and producer-owned.
 | `#sandbox/bash`              | Sandbox        | Processes          | Start a managed execution lease without exposing Sandbox state or child processes |
 | `#context/retained-output`   | Context        | Sandbox, Processes | Reserve and commit immutable execution evidence; authorize retrieval              |
 | `#context/historical-output` | Context        | History            | Verify and select a capture linked by an eligible historical branch               |
-| `#ui/activity`               | UI             | Processes          | Publish bounded source-qualified live activity                                    |
+| `#ui/activity`               | UI             | Processes, Babysit | Publish bounded source-qualified live activity                                    |
 | `#ui/status`                 | UI             | Status producers   | Publish immediate footer status without transferring producer ownership           |
 | `#lib/ui/*`                  | Shared library | UI consumers       | Reuse concrete presentation helpers                                               |
 
@@ -81,7 +82,7 @@ Long-lived resources start at `session_start` or on demand and dispose idempoten
 
 State belongs to the narrowest durable owner:
 
-- UI and process activity belong to the session;
+- UI, process activity, and Babysit watches belong to the session;
 - Papercuts belongs to the canonical primary worktree;
 - repository policy belongs under Pi's project configuration directory in `pipkin/` (currently `.pi/pipkin/`);
 - personal model routing, native Pi credentials, and logs belong under Pi's agent directory.
