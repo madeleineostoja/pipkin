@@ -3,6 +3,7 @@ export const expectedExtensions = [
   "./src/extensions/readonly/index.ts",
   "./src/extensions/context/index.ts",
   "./src/extensions/ui/index.ts",
+  "./src/extensions/reader/index.ts",
   "./src/extensions/personality/index.ts",
   "./src/extensions/guidance/index.ts",
   "./src/extensions/lsp/index.ts",

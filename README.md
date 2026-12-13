@@ -63,6 +63,7 @@ Native Pi owns MCP configuration, authentication, discovery, and `/mcp`, includi
 ### Session utilities
 
 - **UI** presents compact session status, recorded branch usage, routed-model identity, collapsible process activity with command previews, and compact MCP/codemode/discovery tool rendering with an overall codemode timer, succinct nested-call identities and outcomes, and native expanded views.
+- **[Reader](docs/features/reader.md)** keeps assistant prose at a comfortable width and removes terminal wrapping when copying selections in fullscreen mode.
 - **Personality** gives fresh sessions a contextual welcome and unnamed sessions useful titles.
 - **Papercuts** records recurring incidental friction only after an agent exercises a workaround and completes or safely continues its actual task, with user-authorized closure through the agent or browser.
 

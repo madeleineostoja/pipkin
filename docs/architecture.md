@@ -10,15 +10,16 @@ The root manifest loads one complete bundle:
 2. Readonly
 3. Context
 4. UI
-5. Personality
-6. Guidance
-7. LSP
-8. Processes
-9. Babysit
-10. History
-11. Web Fetch
-12. Headless Browser
-13. Papercuts
+5. Reader
+6. Personality
+7. Guidance
+8. LSP
+9. Processes
+10. Babysit
+11. History
+12. Web Fetch
+13. Headless Browser
+14. Papercuts
 
 Order is a runtime contract. Sandbox and Readonly form the safety prefix. Processes follows LSP. Headless Browser follows Web Fetch and owns isolated rendered-page state. Papercuts follows Headless Browser.
 
@@ -50,6 +51,8 @@ Consumers never import another feature's registration root. A new mapping requir
 Guidance contributes concise cross-tool strategy and external-content authority through native structured prompt sections. It has no production tool catalogue. Native namespace/exposure metadata owns discovery; `test/bundle/inventory.ts` owns expected public inventory and provenance. Feature descriptions and schemas retain capability details; result owners retain recovery instructions.
 
 UI owns generic presentation, not producer state, cleanup, or terminal delivery. Activity is a bounded live-work projection: producers publish only queued, running, or waiting records and remove them immediately at settlement. Producers provide bounded summary fields and an optional detail line; UI owns visibility and gives live records priority over command previews. The [Activity presentation contract](features/interface-and-personality.md#ui) owns permitted content and expansion behavior. Personality owns voice and identity, including the asynchronous-context fresh-session welcome and naming generation. UI remains the sole Pipkin footer owner. It also owns presentation-only compact resolver adapters for native MCP, codemode, and tool discovery, delegating expanded views to native renderers when available. Feature-owned semantic summaries stay with their behavior owners; both reuse `src/lib/ui/tool-result-renderer.ts`. Unselected tools delegate to Pi's remaining renderer resolvers and registered definitions.
+
+[Reader](features/reader.md) owns assistant text layout and fullscreen selection serialization. Its Pi adapter scopes private renderer hooks to the interactive session. Pi still owns Markdown parsing, transcript layout, selection gestures and clipboard transport; Reader does not change UI's tool renderers.
 
 ## Native capabilities and discovery
 

@@ -6,6 +6,7 @@ const features = [
   "context",
   "defaults",
   "ui",
+  "reader",
   "personality",
   "guidance",
   "lsp",
