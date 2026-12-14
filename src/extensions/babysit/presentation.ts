@@ -2,7 +2,18 @@ import { compact, type Snapshot } from "./state";
 import type { WorkItem } from "./work";
 
 export function literal(value: string, limit?: number): string {
-  return compact(value, limit).replace(/[\\`*_{}[\]()<>#+\-.!|&]/g, "\\$&");
+  const text = compact(value, limit);
+  if (!/^[#+=-]|[\\`*_[\]<>~$|]|&[\w#]+;/.test(text)) {
+    return text;
+  }
+  // Pi can display backslash escapes verbatim. Code spans protect Markdown
+  // punctuation in dynamic text without adding visible escapes.
+  const ticks = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run) => run.length),
+  );
+  const fence = "`".repeat(ticks + 1);
+  return `${fence} ${text} ${fence}`;
 }
 
 export function link(pr: Snapshot) {
