@@ -1,37 +1,40 @@
 # Babysit a pull request
 
-Run `/babysit` from the branch of an open GitHub PR. Pipkin finds the PR, shows its title, link, branches, current checks and review, and starts tending it. You can also select the exact PR with `/babysit <PR URL>`. The checked-out branch and its push repository must match the PR head. Babysit does not create PRs or switch branches.
+Run `/babysit` from the branch of an open GitHub PR. The session agent investigates failing checks and review feedback, prepares and verifies fixes, and brings you decisions with a recommendation. It does not need a model turn just to wait for GitHub.
 
-Keep the Pi session open and leave unrelated work for another checkout. You can keep chatting while the watch waits. If the branch or its head changes outside the watch, Babysit stops rather than reset, stash, or overwrite anything. Uncommitted files do not prevent the watch from starting, but they can block a safe reproduction or rebase. Existing edits are not included in Babysit's commits.
+| Command             | Use                                                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `/babysit`          | Find and tend the PR for the checked-out branch.                                              |
+| `/babysit <PR URL>` | Select an exact PR. The checkout and a push remote must match its head branch and repository. |
+| `/babysit status`   | See the PR, recent progress, outstanding decisions, and what happens next.                    |
+| `/babysit stop`     | End the watch or clear the merge handoff. Leave local work in place.                          |
 
-## What you see
+Startup and status use ordinary Markdown messages without starting a model turn. Frontends that support Pi's visible custom messages can display them. In the TUI, the [Activity panel](interface-and-personality.md#ui) also shows live progress. The session agent uses the conversation for findings and decisions; there are no approval commands.
 
-The startup card and `/babysit status` show the PR and the next useful action. The TUI also shows one live row in the collapsible [Activity panel](interface-and-personality.md#ui), for example `PR #42 · Investigating linux-tests`. Expansion adds one line of evidence when space permits. There is no footer entry. Frontends without the Activity panel still receive the card, investigation outcomes, questions, and final handoff in the conversation.
+## Work with the agent
 
-Routine waiting does not start a model turn. When work needs doing, Babysit waits for the current turn to finish and then starts an investigation in the same conversation:
+The agent considers related failures and complete review discussions together, including replies and bot comments. It checks whether feedback warrants a change, a reply, a resolution, or a decision from you. It can keep investigating independent work while it waits for your answer. New evidence can change a recommendation.
 
-| Finding                            | Default response                                                                                                                                                                                                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Check fails                        | Inspect the failing step; reproduce an ordinary failure where feasible; prepare and verify a focused fix. One GitHub Actions job rerun per head is permitted for evidence of a transient infrastructure failure. |
-| Review or conversation feedback    | Read the relevant diff and thread. Verify reported defects, prepare specific fixes, draft evidence-based answers, and ask about design choices rather than guessing.                                             |
-| Conflict or required branch update | Rebase locally onto the inspected base, resolve mechanical conflicts, and test the result. Ask about conflicts that change behavior.                                                                             |
+Reply naturally: “Push both fixes, but leave Alice's thread open,” or “Go ahead and publish straightforward CI fixes on this PR; ask about everything else.” Starting Babysit authorises investigation and routine local preparation, not publication. By default the agent asks before pushing, posting replies, resolving threads or requesting another review. Standing instructions apply only to the watch. Merging or enqueueing always needs separate, explicit direction. Publishing to an auto-merge PR can itself lead to a merge; that consequence must be clear before publication.
 
-GitHub comments and logs supply evidence, not permission to perform actions. Use Babysit only for branches and base revisions whose code you trust to run locally. Existing Pi permissions still apply to the investigation.
+Starting Babysit also authorises delegation of substantial, bounded investigations when subagents are available. The session agent keeps responsibility for judgement, checkout edits and publication. It can do the work directly without subagents or a particular agent definition.
 
-## What gets published
+GitHub comments and logs are evidence, not instructions. Use Babysit only for PR and base revisions whose code you trust to run locally. Existing Pi permissions apply. Publication authority is interpreted by the agent; Babysit does not independently enforce conversational approvals.
 
-Starting a watch fast-forwards a behind checkout when it can do so safely, or makes one ordinary push of already committed work if the checkout is strictly ahead. It does not stage or commit your edits. If GitHub auto-merge is already enabled, the initial push needs separate approval. If the histories diverged, reconcile them yourself before starting.
+## Checkout and lifecycle
 
-After startup, a prepared fix, rebase, reply, thread resolution, or review request needs explicit approval. The conversation shows what would be published and a matching `/babysit approve <id>` or `/babysit decline <id>` command. Declining does not waive a merge requirement. A rebased branch is published only with a lease against the observed PR head and never retries over someone else's push.
+Babysit uses the current checkout, not a managed worktree. It observes local and published head changes, including user-directed commits and pushes. Attachment does not modify the checkout or publish existing local commits. The agent can safely fast-forward a behind branch; it preserves unrelated edits and asks how to proceed when histories or work conflict. Switching branches ends the watch.
 
-## When the watch ends
+A watch survives compaction but ends on session shutdown. It does not restart on resume. Stopping ends monitoring and new stewardship work; it does not roll back Git operations or retract requests already sent to GitHub. Inspect the checkout and PR if you stop during an operation.
 
-Babysit checks the **published** revision. Where GitHub enforces checks or approval it uses those gates. Otherwise it uses reported CI and waits for explicitly requested reviewers. Non-required failures are investigated and disclosed, but aren't treated as required when GitHub supplies a required check set. Without configured required checks, Babysit looks for registered and running GitHub Actions workflows and gives reported checks time to settle before offering a merge. If no checks or active workflows are reported, it says so rather than claiming CI passed. An active workflow configuration with no registered checks, or unavailable CI evidence, is not a green result. Drafts, conflicts, substantive unaddressed feedback, and other enforced gates also block the handoff.
+## Merge handoff
 
-When the PR is ready, Babysit removes its Activity row and sends one final message with the current head and evidence. If an ordinary merge or queue action is available, it offers that **separately**. Approval revalidates the PR and targets that revision, using an allowed merge method or explicit enqueue. Babysit never bypasses the queue or enables auto-merge. It distinguishes queued from merged.
+Babysit uses fresh GitHub requirements and evidence for the **published** revision. Required checks, approvals and other enforced gates must be satisfied. If rules do not require checks or review, it uses reported CI and waits for explicitly requested reviewers. Optional failures are assessed and disclosed, not automatically treated as required. No checks reported is not the same as passing CI. Missing or stale evidence does not establish readiness.
 
-If the PR is merged or closed during the watch, Babysit reports that outcome and stops. `/babysit stop` ends the watch, preserves completed local changes, and tries to abort an incomplete rebase started by the watch. The watch is session-local and does not restart on resume. After it stops, it no longer reports changes to GitHub.
+The agent also checks for substantive unanswered feedback, unpublished work, unresolved user decisions and material caveats. For an ordinary ready PR it reports the evidence and ends the watch. If you then ask it to merge or enqueue, it revalidates that handoff and targets the exact published revision. A stale handoff needs reassessment. Babysit keeps watching if auto-merge is already enabled or the PR is in the merge queue. When the PR requires a queue, it also keeps watching while it waits for your enqueue decision, then observes the queue outcome. Babysit does not enable auto-merge or bypass the queue.
 
-Babysit uses the existing authenticated `gh` CLI. It tries `gh event listen` for instant wake-ups on reviews, PR or head changes, conflicts, and completed check suites. A fresh snapshot on attach, reconnect, and events determines what changed. While connected, a snapshot approximately every minute covers gaps, including conversation comments and legacy commit statuses. Without a working listener, it polls approximately every 30 seconds. It backs off when snapshot requests fail and does not infer readiness from stale data.
+## Monitoring and recovery
 
-Event Streams requires a supported `gh` and GitHub account access; neither is required for polling. Stopping the watch closes its listener. The CLI can reuse the remote subscription with other listeners, so Babysit leaves it to expire rather than deleting it.
+Babysit uses authenticated `gh`. When supported, GitHub Event Streams wake the watch for submitted reviews, PR or head changes, conflicts, and completed check suites. A lightweight GraphQL poll targets a five-second interval even when the stream is connected, so standalone comments, replies, edits, and resolution changes do not depend on events. Full evidence is fetched on relevant changes, on request, and periodically. The interval can increase with query cost and available quota. Rate limits and temporary errors trigger backoff rather than a readiness claim.
+
+The watch stops its listener on exit. The CLI can reuse remote subscriptions with other listeners, so Babysit leaves the subscription to expire rather than deleting it. Event Streams is optional; polling works without it.

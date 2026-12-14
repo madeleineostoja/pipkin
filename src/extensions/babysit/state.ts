@@ -1,26 +1,45 @@
+import { createHash } from "node:crypto";
+
 export type Target = {
   owner: string;
   repo: string;
   number: number;
   url: string;
 };
+
 export type Check = {
   id: string;
   name: string;
   state: "pass" | "pending" | "fail";
   required: boolean;
-  actions?: boolean;
+  actions: boolean;
   url?: string;
 };
-export type Feedback = {
-  key: string;
-  version: string;
-  kind: "conversation" | "review" | "thread";
+
+export type Comment = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
   url: string;
-  threadId?: string;
-  commentId?: number;
-  replyTo?: number;
+  author: { login: string; __typename: string } | null;
+  body?: string;
 };
+
+export type Discussion = {
+  id: string;
+  kind: "conversation" | "review" | "thread";
+  version: string;
+  url: string;
+  comments: Comment[];
+  state?: string;
+  resolved?: boolean;
+  outdated?: boolean;
+  path?: string;
+  line?: number | null;
+  originalLine?: number | null;
+  diffHunk?: string;
+};
+
 export type Snapshot = {
   target: Target;
   id: string;
@@ -39,65 +58,42 @@ export type Snapshot = {
   review: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   approvalRequired: boolean;
   reviewers: string[];
-  requiredChecks: Set<string>;
+  requiredChecks: string[];
   workflows: "none" | "settled" | "pending" | "unknown";
+  workflowNote?: string;
   checks: Check[];
-  feedback: Feedback[];
+  discussions: Discussion[];
   mergeMethod?: "squash" | "rebase" | "merge";
 };
 
-export type Finding =
-  | { key: string; kind: "check"; check: Check }
-  | { key: string; kind: "feedback"; feedback: Feedback }
-  | { key: string; kind: "rebase" };
-
-export function findings(pr: Snapshot): Finding[] {
-  return [
-    ...(["CONFLICTING"].includes(pr.conflict) || pr.gates === "BEHIND"
-      ? [{ key: `base:${pr.base}`, kind: "rebase" as const }]
-      : []),
-    ...pr.checks
-      .filter((check) => check.state === "fail")
-      .map((check) => ({
-        key: `check:${check.id}`,
-        kind: "check" as const,
-        check,
-      })),
-    ...pr.feedback.map((feedback) => ({
-      key: feedback.version,
-      kind: "feedback" as const,
-      feedback,
-    })),
-  ];
+export function fingerprint(value: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(value))
+    .digest("hex")
+    .slice(0, 24);
 }
 
 export function checkGates(pr: Snapshot) {
   const enforced =
-    pr.requiredChecks.size > 0 || pr.checks.some((check) => check.required);
+    pr.requiredChecks.length > 0 || pr.checks.some((check) => check.required);
   const relevant = enforced
     ? pr.checks.filter(
-        (check) => check.required || pr.requiredChecks.has(check.name),
+        (check) => check.required || pr.requiredChecks.includes(check.name),
       )
     : pr.checks;
-  const missing = [...pr.requiredChecks].filter(
+  const missing = pr.requiredChecks.filter(
     (name) => !relevant.some((check) => check.name === name),
   );
   return { enforced, relevant, missing };
 }
 
 export function ciEvidence(pr: Snapshot): string {
-  return JSON.stringify([
-    pr.workflows,
-    pr.checks.map((check) => `${check.id}:${check.state}`).sort(),
-  ]);
+  return fingerprint([pr.head, pr.base, pr.workflows, pr.checks]);
 }
 
 export function readiness(
   pr: Snapshot,
-  {
-    ciSettled,
-    feedbackPending,
-  }: { ciSettled: boolean; feedbackPending: boolean },
+  ciSettled: boolean,
 ): string | undefined {
   if (pr.state !== "OPEN") {
     return "PR is no longer open";
@@ -119,10 +115,10 @@ export function readiness(
   }
   const { enforced, relevant, missing } = checkGates(pr);
   if (relevant.some((check) => check.state === "fail")) {
-    return "Failing checks need a fix";
+    return "Required or fallback checks are failing";
   }
   if (!enforced && pr.workflows === "unknown") {
-    return "Waiting for evidence that CI has registered";
+    return pr.workflowNote ?? "CI evidence is unavailable";
   }
   if (!enforced && pr.workflows === "pending") {
     return "Waiting for GitHub Actions workflows";
@@ -143,15 +139,9 @@ export function readiness(
   if (!pr.approvalRequired && pr.reviewers.length) {
     return "Waiting for requested review";
   }
-  if (feedbackPending) {
-    return "Review feedback still needs attention";
-  }
   if (!["CLEAN", "UNSTABLE"].includes(pr.gates)) {
-    return pr.gates === "BLOCKED"
-      ? "Waiting for a GitHub merge requirement"
-      : "Waiting for GitHub merge status";
+    return "Waiting for GitHub merge requirements";
   }
-  return undefined;
 }
 
 export function parseTarget(input: string): Target {
@@ -159,11 +149,7 @@ export function parseTarget(input: string): Target {
     /^https:\/\/github\.com\/([a-z\d][a-z\d-]*)\/([a-z\d_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(
       input,
     );
-  if (
-    !match ||
-    !Number.isSafeInteger(Number(match[3])) ||
-    Number(match[3]) > 2_147_483_647
-  ) {
+  if (!match || Number(match[3]) > 2_147_483_647) {
     throw new Error(
       "Use a GitHub PR URL such as https://github.com/owner/repo/pull/42.",
     );
@@ -181,42 +167,10 @@ export function parseTarget(input: string): Target {
 }
 
 export function compact(text: string, limit = 180): string {
-  return Array.from(text.replace(/\p{C}/gu, " ").replace(/\s+/gu, " ").trim())
-    .slice(0, limit)
-    .join("");
-}
-
-export function facts(pr: Snapshot): string {
-  const { enforced, relevant } = checkGates(pr);
-  const totals = ["pass", "fail", "pending"].map(
-    (state) => pr.checks.filter((check) => check.state === state).length,
+  const clean = Array.from(
+    text.replace(/\p{C}/gu, " ").replace(/\s+/gu, " ").trim(),
   );
-  const checks = pr.checks.length
-    ? `${totals[0]} passed · ${totals[1]} failed · ${totals[2]} pending${enforced ? ` (${relevant.length} required reported)` : ""}`
-    : "No checks reported";
-  const review =
-    pr.review === "APPROVED"
-      ? "Approved"
-      : pr.review === "CHANGES_REQUESTED"
-        ? "Changes requested"
-        : pr.approvalRequired
-          ? "Approval required"
-          : pr.reviewers.length
-            ? `Requested: ${pr.reviewers.join(", ")}`
-            : "No reviewer requested";
-  return `Checks: ${checks}\nReview: ${compact(review)}\nMerge: ${pr.conflict === "MERGEABLE" ? "No conflicts" : pr.conflict === "CONFLICTING" ? "Conflicts" : "Not yet known"}${pr.queue === "queued" ? " · queued" : ""}`;
-}
-
-export function card(pr: Snapshot, next: string, note?: string): string {
-  return [
-    `${pr.target.owner}/${pr.target.repo}#${pr.target.number} — ${compact(pr.title)}`,
-    pr.target.url,
-    `${compact(pr.headBranch)} → ${compact(pr.baseBranch)} · ${pr.head.slice(0, 7)} · ${pr.draft ? "draft" : pr.state.toLowerCase()}`,
-    "",
-    facts(pr),
-    `Next: ${next}`,
-    note,
-  ]
-    .filter((line) => line !== undefined)
-    .join("\n");
+  return clean.length <= limit
+    ? clean.join("")
+    : `${clean.slice(0, limit - 1).join("")}…`;
 }

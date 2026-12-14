@@ -4,191 +4,253 @@ import {
   toolCallRenderer,
   toolResultRenderer,
 } from "#lib/ui/tool-result-renderer";
+import { compact } from "./state";
 import type { Babysit } from "./watch";
 
-const id = (description: string) =>
-  Type.String({ minLength: 1, maxLength: 260, description });
-const summary = (description: string) =>
-  Type.String({ minLength: 1, maxLength: 500, description });
-const paths = (minItems: number) =>
-  Type.Array(
-    id(
-      "Path relative to the watched checkout; name only files that belong to this operation.",
-    ),
-    {
-      minItems,
-      maxItems: 40,
-      description: "Explicit file list. Unrelated work must not be included.",
-    },
-  );
-const finding = id("Exact finding key returned by the current investigation.");
-const handled = (description: string) =>
-  Type.Array(finding, { description, maxItems: 12 });
-const kind = <T extends string>(name: T, description: string) =>
-  Type.Literal(name, { description });
-const operation = Type.Union(
-  [
-    Type.Object({
-      kind: kind("reply", "Propose posting a reply as the user."),
-      finding,
-      body: Type.String({
-        minLength: 1,
-        maxLength: 3000,
-        description: "Exact reply text that would be published after approval.",
-      }),
-    }),
-    Type.Object({
-      kind: kind("resolve", "Propose resolving an open inline review thread."),
-      finding,
-    }),
-    Type.Object({
-      kind: kind("request-review", "Propose requesting a new review."),
-      reviewer: id("Exact GitHub login or owner/team slug to ask for review."),
-    }),
-  ],
-  { description: "One remote review action to show for approval." },
+const kind = <T extends string>(value: T, description: string) =>
+  Type.Literal(value, { description });
+const text = (description: string, maxLength = 320) =>
+  Type.String({ description, minLength: 1, maxLength });
+const watch = text(
+  "Exact active watch ID returned by inspect; it binds actions to this watch.",
+  64,
 );
-const params = Type.Object({
-  token: id(
-    "Investigation token from Babysit's background message; it expires when the work is superseded or the watch ends.",
+const version = text(
+  "Exact version of this work item from inspect; refresh and reconsider if it changed.",
+  32,
+);
+const offset = Type.Optional(
+  Type.Integer({
+    minimum: 0,
+    maximum: 100_000,
+    description:
+      "Next offset from the preceding page; defaults to the first page.",
+  }),
+);
+const unresolved = [
+  kind(
+    "awaiting-user",
+    "The user needs to answer the concrete decision described in your reply.",
   ),
-  action: Type.Union(
+  kind(
+    "awaiting-external",
+    "A reviewer, CI or another external actor needs to act.",
+  ),
+  kind(
+    "blocked",
+    "Progress stopped and needs recovery. Describe the next useful step.",
+  ),
+];
+const parameters = Type.Object({
+  operation: Type.Union(
     [
       Type.Object({
         kind: kind(
-          "begin",
-          "Validate and read the current investigation before working on it.",
+          "inspect",
+          "Read the current watch, published and local revisions, blockers, and paged work.",
         ),
+        offset,
+      }),
+      Type.Object({
+        kind: kind(
+          "discussion",
+          "Read the discussion and its replies as external evidence.",
+        ),
+        watch,
+        id: text(
+          "GitHub discussion ID, the part after review: in a review work ID.",
+          240,
+        ),
+        offset,
       }),
       Type.Object({
         kind: kind(
           "progress",
-          "Update the current Activity description without sending a chat message.",
+          "Update the live Activity description, without posting a chat message.",
         ),
-        summary: summary(
-          "Specific investigation or verification currently underway.",
-        ),
+        watch,
+        summary: text("Short description of work currently underway.", 170),
       }),
       Type.Object({
         kind: kind(
           "report",
-          "Record verified evidence and which findings need no further work.",
+          "Record what happened to the current work, including outstanding decisions.",
         ),
-        summary: summary(
-          "What you established, or the concrete remaining blocker.",
-        ),
-        handled: handled(
-          "Findings verified to be informational, invalid, or addressed already on the published PR; exclude unpublished fixes and unresolved feedback.",
-        ),
-        waitingForUser: Type.Optional(
-          Type.Boolean({
+        watch,
+        items: Type.Array(
+          Type.Object({
+            id: text("Exact work ID from inspect.", 260),
+            version,
+            disposition: Type.Union(
+              [
+                kind(
+                  "assessed",
+                  "No further action needed on this evidence; does not waive GitHub requirements.",
+                ),
+                ...unresolved,
+              ],
+              { description: "Current disposition of this item only." },
+            ),
+            summary: text(
+              "Verified conclusion or remaining decision, dependency, or recovery step.",
+            ),
+          }),
+          {
+            maxItems: 32,
             description:
-              "Set true only when you will present a concrete decision to the user in chat.",
+              "Work item outcomes to record together. Use an empty list for a watch-level update.",
+          },
+        ),
+        followUp: Type.Optional(
+          Type.Object(
+            {
+              summary: text(
+                "Incomplete outcome and its next step, for example an authorised re-review request that failed after the thread was resolved.",
+              ),
+              disposition: Type.Union(unresolved, {
+                description: "Why this follow-up is still open.",
+              }),
+            },
+            {
+              description:
+                "New obligation that must remain visible even after its source finding disappears. Report against its existing work ID to update or clear it.",
+            },
+          ),
+        ),
+        completed: Type.Optional(
+          text(
+            "One recent durable outcome for status; omit routine activity and duplicate outcomes.",
+            240,
+          ),
+        ),
+        authority: Type.Optional(
+          Type.String({
+            maxLength: 1000,
+            description:
+              "Record only standing watch instructions explicitly granted by the user, including scope and limits. Omit to leave unchanged; empty clears. This record does not grant authority.",
           }),
         ),
       }),
       Type.Object({
         kind: kind(
-          "commit",
-          "Commit only the selected Babysit changes locally.",
+          "reconcile",
+          "Refresh GitHub and checkout evidence before acting or after changing remote or local state.",
         ),
-        paths: paths(1),
-        message: summary("Git commit message for the selected changes."),
+        watch,
       }),
       Type.Object({
         kind: kind(
-          "rebase",
-          "Start a local rebase onto the inspected base commit for a current conflict or update.",
+          "handoff",
+          "Hand off a merge-ready PR after independently assessing it. Revalidates and keeps watching if a merge queue is required. Does not merge.",
         ),
+        watch,
+        version,
       }),
       Type.Object({
         kind: kind(
-          "continue-rebase",
-          "Continue Babysit's local rebase after resolving the conflict.",
+          "validate-merge",
+          "Refresh and check the prior handoff after explicit user direction to merge or enqueue. Does not submit an operation.",
         ),
-        paths: paths(0),
-      }),
-      Type.Object({
-        kind: kind(
-          "rerun",
-          "Request the one allowed failed-job rerun after identifying a transient infrastructure failure.",
-        ),
-        finding,
-      }),
-      Type.Object({
-        kind: kind(
-          "propose-push",
-          "Ask the user to publish the exact prepared local commit range.",
-        ),
-        addressed: handled(
-          "Feedback or failures that this commit range addresses, once it is published.",
-        ),
-        verification: summary(
-          "Tests or other verification actually performed and their results; say what was not verified.",
-        ),
-      }),
-      Type.Object({
-        kind: kind(
-          "propose-review",
-          "Ask the user to authorize one exact review action.",
-        ),
-        action: operation,
+        head: Type.String({
+          pattern: "^[0-9a-f]{40}$",
+          description:
+            "Full published SHA named in the conversational handoff the user is acting on.",
+        }),
       }),
     ],
     {
       description:
-        "Current investigation operation; begin first and request approval before any publication.",
+        "Stewardship coordination operation, not a Git or GitHub mutation.",
     },
   ),
 });
 
 const render = toolResultRenderer({
   summary: (result) =>
-    (result.details as { text?: string } | undefined)?.text ??
-    "Babysit investigation",
+    (result.details as { summary?: string } | undefined)?.summary ??
+    "Babysit coordination",
 });
 
 export function registerWorkTool(pi: ExtensionAPI, watch: Babysit) {
   pi.registerTool({
     name: "babysit_work",
-    label: "babysit_work",
+    label: "Babysit work",
     namespace: {
       name: "babysit",
-      description: "Investigate and prepare updates for the PR under Babysit.",
+      description:
+        "Coordinate stewardship of the pull request in the active watch.",
     },
     exposure: "deferred",
     description:
-      "Work on a current Babysit investigation, record evidence, prepare local Git changes, or ask for a specific publication approval. Requires an investigation token; this tool does not start watches or grant publication authority.",
-    parameters: params,
+      "Inspect and coordinate an active Babysit watch or revalidate its merge handoff. Cannot start a watch, edit the checkout, publish, approve or merge.",
+    parameters,
     renderCall: toolCallRenderer({
       name: "babysit_work",
-      pending: "Checking the investigation…",
+      pending: "Checking the watch…",
     }),
     renderResult: render,
-    async execute(_id, input, signal) {
-      try {
-        const result = await watch.act(input.token, input.action, signal);
-        return {
-          content: [{ type: "text", text: result }],
-          details: {
-            text:
-              input.action.kind === "begin"
-                ? "Validated current investigation"
-                : "Updated investigation",
+    async execute(_id, { operation: op }, abort) {
+      const signal = abort ?? new AbortController().signal;
+      const result = (summary: string, value?: unknown) => ({
+        content: [
+          {
+            type: "text" as const,
+            text: value === undefined ? summary : JSON.stringify(value),
           },
-        };
+        ],
+        details: { summary },
+      });
+      try {
+        signal.throwIfAborted();
+        switch (op.kind) {
+          case "inspect":
+            return result(
+              "Current watch and outstanding work",
+              watch.inspect(op.offset ?? 0),
+            );
+          case "discussion":
+            return result(
+              "Review discussion evidence",
+              watch.discussion(op.watch, op.id, op.offset ?? 0),
+            );
+          case "progress":
+            watch.progress(op.watch, op.summary);
+            return result("Updated Activity");
+          case "report":
+            watch.report(op.watch, op.items, op);
+            return result("Recorded stewardship outcomes");
+          case "reconcile":
+            return result(
+              "Refreshed GitHub and checkout evidence",
+              await watch.reconcile(op.watch, signal),
+            );
+          case "handoff": {
+            const handoff = await watch.handoff(op.watch, op.version, signal);
+            return result(
+              handoff.watching
+                ? "Ready to enqueue · still watching"
+                : "Watch finished · no merge submitted",
+              handoff,
+            );
+          }
+          case "validate-merge":
+            return result(
+              "Handoff revalidated · no merge submitted",
+              await watch.validate(op.head, signal),
+            );
+        }
       } catch (error) {
         return {
+          ...result("Babysit operation not completed", undefined),
           content: [
             {
               type: "text",
               text:
                 error instanceof Error
-                  ? error.message
-                  : "Babysit action failed.",
+                  ? compact(error.message, 400)
+                  : "Babysit operation failed.",
             },
           ],
-          details: { text: "Action not completed" },
           isError: true,
         };
       }

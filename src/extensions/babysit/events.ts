@@ -15,13 +15,12 @@ export type Listen = (options: {
   cwd: string;
   target: Target;
   signal: AbortSignal;
-  connected(connected: boolean): void;
   wake(): void;
 }) => Promise<void>;
 
 // gh owns subscription reuse, reconnection, and renewal. Killing this listener
 // must not delete a subscription another client may be using.
-export const listen: Listen = ({ cwd, target, signal, connected, wake }) => {
+export const listen: Listen = ({ cwd, target, signal, wake }) => {
   if (signal.aborted) {
     return Promise.resolve();
   }
@@ -67,10 +66,7 @@ export const listen: Listen = ({ cwd, target, signal, connected, wake }) => {
             line.trim(),
           )
         ) {
-          connected(true);
           wake();
-        } else if (line.includes("reconnecting")) {
-          connected(false);
         }
       }
     });
@@ -84,9 +80,6 @@ export const listen: Listen = ({ cwd, target, signal, connected, wake }) => {
     child.once("close", () => {
       clearTimeout(hardStop);
       signal.removeEventListener("abort", stop);
-      if (!signal.aborted) {
-        connected(false);
-      }
       resolve();
     });
   });

@@ -1,50 +1,39 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { compact } from "./state";
+import { literal } from "./presentation";
 import type { Babysit } from "./watch";
 
 export async function handleBabysit(
   args: string,
-  ctx: ExtensionCommandContext,
+  ctx: Pick<ExtensionCommandContext, "cwd" | "mode" | "isIdle" | "abort">,
   watch: Babysit,
   send: (message: string) => void,
 ) {
   const command = args.trim();
   try {
     if (command === "stop") {
-      await watch.stop(true);
+      const cancelRound = watch.investigating && !ctx.isIdle();
+      const stopped = watch.stop(true);
+      if (cancelRound) {
+        ctx.abort();
+      }
+      await stopped;
     } else if (command === "status") {
       watch.status();
+    } else if (command && !command.startsWith("https://")) {
+      send(
+        "**Babysit:** Use `/babysit [PR URL]`, `/babysit status`, or `/babysit stop`. Reply in the conversation to direct the agent's work.",
+      );
+    } else if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
+      send("**Babysit:** Use an interactive Pi session to tend a PR.");
     } else {
-      const decision = /^(approve|decline) ([a-z\d]+)$/.exec(command);
-      if (decision) {
-        if (decision[1] === "approve") {
-          await watch.approve(ctx.cwd, decision[2]);
-        } else {
-          watch.decline(decision[2]);
-        }
-      } else if (command && !command.startsWith("https://")) {
-        send(
-          "Use /babysit [PR URL], /babysit status, or /babysit stop. For a pending action use the approval ID shown in chat.",
-        );
-      } else if (ctx.mode !== "tui" && ctx.mode !== "rpc") {
-        send(
-          "Babysit needs an interactive Pi session that can continue the watch and request your input.",
-        );
-      } else {
-        await watch.start(ctx.cwd, command, (commits) =>
-          ctx.ui.confirm(
-            "GitHub auto-merge is enabled",
-            `The following startup commits may cause the PR to merge. Push them?\n${commits}`,
-          ),
-        );
-      }
+      await watch.start(ctx.cwd, command);
     }
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       return;
     }
     send(
-      `Babysit: ${error instanceof Error ? compact(error.message, 420) : "The operation failed."}`,
+      `**Babysit:** ${error instanceof Error ? literal(error.message, 400) : "The operation failed."}`,
     );
   }
 }

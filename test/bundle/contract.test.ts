@@ -245,12 +245,13 @@ async function createBundleRunner(
     new ModelRegistry(modelRuntime),
   );
   const errors: string[] = [];
+  const sendMessage = vi.fn();
   runner.onError((error) =>
     errors.push(`${error.extensionPath}: ${error.error}`),
   );
   runner.bindCore(
     {
-      sendMessage: () => {},
+      sendMessage,
       sendUserMessage: () => {},
       appendEntry: () => {},
       appendUsage: () => {},
@@ -282,7 +283,7 @@ async function createBundleRunner(
     },
   );
   await runner.emit({ type: "session_start", reason });
-  return { runner, errors };
+  return { runner, errors, sendMessage };
 }
 async function nativeSession(
   fixture: BundleFixture,
@@ -474,6 +475,28 @@ describe("Pipkin bundle", () => {
     );
   });
 
+  it("sends Babysit status as visible Markdown without starting a model turn", async () => {
+    const { runner, errors, sendMessage } = await createBundleRunner(
+      await loadBundle(),
+    );
+    try {
+      await runner
+        .getCommand("babysit")!
+        .handler("status", runner.createCommandContext());
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+        {
+          customType: "babysit",
+          content: "**Babysit:** No active watch.",
+          display: true,
+        },
+        { triggerTurn: false },
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await runner.emit({ type: "session_shutdown", reason: "quit" });
+    }
+  });
+
   it("loads the fixed complete manifest inventory with source provenance", async () => {
     const fixture = await loadBundle();
     expect(manifest.pi.extensions).toEqual(expectedExtensions);
@@ -494,7 +517,7 @@ describe("Pipkin bundle", () => {
     );
     expect(
       provenanceMap(fixture.result.extensions, "messageRenderers"),
-    ).toEqual(expectedProvenance({ babysit: "babysit" }));
+    ).toEqual(expectedProvenance({}));
     expect(provenanceMap(fixture.result.extensions, "entryRenderers")).toEqual(
       expectedProvenance({
         "pipkin.context.compaction-failure.v1": "context",

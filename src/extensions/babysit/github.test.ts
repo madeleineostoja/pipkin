@@ -1,18 +1,26 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
+import {
+  BASE,
+  HEAD,
+  target,
+  githubReply,
+  commentRow,
+  threadRow,
+  page,
+} from "./github-fixture";
 import { command, GitHub } from "./github";
 import { checkGates, parseTarget, readiness } from "./state";
 
-import { BASE, HEAD, target, githubReply } from "./github-fixture";
-
-const abort = new AbortController().signal;
-const criteria = { ciSettled: true, feedbackPending: false };
+const signal = new AbortController().signal;
 
 function fixture() {
   const response = githubReply();
   const rules: unknown[] = [];
-  const call = vi.fn(async (_: string, args: string[]) => {
+  const workflows: unknown[] = [];
+  const raw = response.data.repository.pullRequest;
+  const call = vi.fn(async (_file: string, args: string[]) => {
     if (args.includes("graphql")) {
       return JSON.stringify(response);
     }
@@ -23,198 +31,137 @@ function fixture() {
       return JSON.stringify([{ workflow_runs: [] }]);
     }
     if (args.some((arg) => arg.endsWith("/actions/workflows"))) {
-      return JSON.stringify([{ workflows: [] }]);
+      return JSON.stringify([{ workflows }]);
     }
     throw new Error(`Unexpected call ${args.join(" ")}`);
   });
+  const client = new GitHub(call);
   return {
-    client: new GitHub(call),
     response,
-    raw: response.data.repository.pullRequest,
-    rules,
+    raw,
     call,
+    rules,
+    workflows,
+    client,
+    snapshot: async () => (await client.snapshot(target, signal)).pr,
   };
 }
 
-describe("GitHub merge readiness", () => {
-  it("uses passing reported checks without demanding a review when there is no rule or request", async () => {
-    const { client } = fixture();
-    const pr = await client.snapshot(target, abort);
-    expect(readiness(pr, criteria)).toBeUndefined();
-    expect(
-      readiness({ ...pr, checks: [] }, { ...criteria, ciSettled: false }),
-    ).toBe("Waiting for CI");
-    expect(readiness({ ...pr, checks: [] }, criteria)).toBeUndefined();
+it("polls without loading review bodies or querying REST, and pages open threads to detect edits to old replies", async () => {
+  const f = fixture();
+  const first = commentRow(
+    "first",
+    "The API retries indefinitely",
+    "review-bot",
+    "Bot",
+  );
+  const reply = commentRow("reply", "Here's the missing context");
+  const latest = commentRow("latest", "Any update?");
+  const thread = threadRow(first, reply);
+  thread.comments.pageInfo = { hasNextPage: true, endCursor: "page-two" };
+  f.raw.reviewThreads.nodes.push(thread);
+  const laterPage = JSON.stringify({
+    data: { node: { comments: { nodes: [latest], pageInfo: page } } },
   });
+  f.call
+    .mockResolvedValueOnce(JSON.stringify(f.response))
+    .mockResolvedValueOnce(laterPage);
+  const before = await f.client.observe(target, signal);
+  // Fixtures use the same wire shape for light and full except for directives.
+  expect(f.call.mock.calls[0][1]).toContain("detail=false");
+  expect(f.call.mock.calls.flatMap(([, args]) => args)).not.toContain(
+    "--slurp",
+  );
+  reply.updatedAt = "2026-12-02T12:00:00Z";
+  f.call
+    .mockResolvedValueOnce(JSON.stringify(f.response))
+    .mockResolvedValueOnce(laterPage);
+  const changed = await f.client.observe(target, signal);
+  expect(changed.signature).not.toBe(before.signature);
+  expect(f.call.mock.lastCall?.[1]).toContain("after=page-two");
+  f.call
+    .mockResolvedValueOnce(JSON.stringify(f.response))
+    .mockResolvedValueOnce(laterPage);
+  const full = await f.client.snapshot(target, signal);
+  expect(full.signature).toBe(changed.signature);
+  expect(full.pr.discussions[0]).toMatchObject({
+    path: "src/retry.ts",
+    line: 21,
+    resolved: false,
+    comments: [first, reply, latest],
+  });
+});
 
-  it("honors required checks separately from requested review and doesn't gate on optional red CI", async () => {
-    const { client, rules, raw } = fixture();
-    const reported =
-      raw.commits.nodes[0].commit.statusCheckRollup.contexts.nodes;
-    reported.push({
-      ...reported[0],
-      id: "CHECK_2",
-      name: "lint",
-      conclusion: "FAILURE",
-    });
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Failing checks need a fix",
-    );
-    rules.push({
-      type: "required_status_checks",
-      parameters: { required_status_checks: [{ context: "linux-tests" }] },
-    });
-    expect(
-      readiness(await client.snapshot(target, abort), criteria),
-    ).toBeUndefined();
-    raw.reviewRequests.nodes.push({ requestedReviewer: { login: "alice" } });
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Waiting for requested review",
-    );
-    raw.reviewRequests.nodes.length = 0;
-    rules.push({
-      type: "pull_request",
-      parameters: { required_approving_review_count: 1 },
-    });
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Waiting for required approval",
-    );
-    raw.reviewDecision = "APPROVED";
-    expect(
-      readiness(await client.snapshot(target, abort), criteria),
-    ).toBeUndefined();
-    reported.shift();
-    expect(checkGates(await client.snapshot(target, abort)).missing).toEqual([
-      "linux-tests",
-    ]);
+it("distinguishes required checks from optional failures and honors both required and explicitly requested reviews", async () => {
+  const f = fixture();
+  const checks = f.raw.commits.nodes[0].commit.statusCheckRollup.contexts.nodes;
+  checks.push({
+    ...checks[0],
+    id: "lint",
+    name: "lint",
+    conclusion: "FAILURE",
   });
+  expect(readiness(await f.snapshot(), true)).toContain("failing");
+  f.rules.push({
+    type: "required_status_checks",
+    parameters: { required_status_checks: [{ context: "linux-tests" }] },
+  });
+  expect(readiness(await f.snapshot(), true)).toBeUndefined();
+  f.raw.reviewRequests.nodes.push({ requestedReviewer: { login: "alice" } });
+  expect(readiness(await f.snapshot(), true)).toContain("requested review");
+  f.rules.push({
+    type: "pull_request",
+    parameters: { required_approving_review_count: 1 },
+  });
+  expect(readiness(await f.snapshot(), true)).toContain("required approval");
+  f.raw.reviewDecision = "APPROVED";
+  expect(readiness(await f.snapshot(), true)).toBeUndefined();
+  checks.shift();
+  expect(checkGates(await f.snapshot()).missing).toEqual(["linux-tests"]);
+});
 
-  it("rejects inconsistent or unavailable data rather than calling it no checks", async () => {
-    const { client, raw, call } = fixture();
-    raw.commits.nodes[0].commit.oid = BASE;
-    await expect(client.snapshot(target, abort)).rejects.toThrow(
-      "current PR head",
-    );
-    raw.commits.nodes[0].commit.oid = HEAD;
-    call
-      .mockResolvedValueOnce(JSON.stringify(githubReply()))
-      .mockRejectedValueOnce(new Error("GitHub unavailable"));
-    await expect(client.snapshot(target, abort)).rejects.toThrow(
-      "GitHub unavailable",
-    );
-  });
+it("does not call missing evidence green, or treat unrelated statuses as Actions registration", async () => {
+  const f = fixture();
+  const commit = f.raw.commits.nodes[0].commit;
+  commit.oid = BASE;
+  await expect(f.snapshot()).rejects.toThrow("current PR head");
+  commit.oid = HEAD;
+  commit.statusCheckRollup.contexts.nodes[0].checkSuite.app.slug = "external";
+  f.workflows.push({ state: "active" });
+  expect(readiness(await f.snapshot(), true)).toBe(
+    "Active workflows have not reported checks for this revision",
+  );
+  f.workflows.length = 0;
+  commit.statusCheckRollup.contexts.nodes.length = 0;
+  const noChecks = await f.snapshot();
+  expect(noChecks.checks).toEqual([]);
+  expect(readiness(noChecks, false)).toBe("Waiting for CI");
+  expect(readiness(noChecks, true)).toBeUndefined();
+});
 
-  it("does not turn a missing rollup on an active workflow repo into no CI", async () => {
-    const { client, raw, call } = fixture();
-    raw.commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [];
-    call
-      .mockResolvedValueOnce(JSON.stringify(githubReply()))
-      .mockResolvedValueOnce("[[]]")
-      .mockResolvedValueOnce(
-        JSON.stringify([
-          {
-            workflow_runs: [{ status: "queued", head_branch: "fix/reconnect" }],
-          },
-        ]),
-      );
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Waiting for GitHub Actions workflows",
-    );
-    call
-      .mockResolvedValueOnce(
-        JSON.stringify({
-          data: {
-            repository: { ...githubReply().data.repository, pullRequest: raw },
-          },
-        }),
-      )
-      .mockResolvedValueOnce("[[]]")
-      .mockResolvedValueOnce(JSON.stringify([{ workflow_runs: [] }]))
-      .mockResolvedValueOnce(
-        JSON.stringify([{ workflows: [{ state: "active" }] }]),
-      );
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Waiting for evidence that CI has registered",
-    );
+it("honors the server retry window from an unsuccessful API command", async () => {
+  const call = command(
+    async () => ({
+      stdout: "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 75\r\n\r\n{}",
+      stderr: "gh: secondary rate limit",
+      code: 1,
+    }),
+    "/fixture",
+  );
+  await expect(call("gh", ["api"], signal)).rejects.toMatchObject({
+    retryAt: expect.any(Number),
   });
-
-  it("does not use an unrelated passing check as Actions registration evidence", async () => {
-    const { client, response, call } = fixture();
-    call
-      .mockResolvedValueOnce(JSON.stringify(response))
-      .mockResolvedValueOnce("[[]]")
-      .mockResolvedValueOnce(JSON.stringify([{ workflow_runs: [] }]))
-      .mockResolvedValueOnce(
-        JSON.stringify([{ workflows: [{ state: "active" }] }]),
-      );
-    expect(readiness(await client.snapshot(target, abort), criteria)).toBe(
-      "Waiting for evidence that CI has registered",
-    );
-  });
-
-  it("binds a rerun to an Actions job for this failed check and revision", async () => {
-    const { client, call } = fixture();
-    const pr = await client.snapshot(target, abort);
-    const check = { ...pr.checks[0], state: "fail" as const };
-    await expect(client.rerun(pr, check, abort)).rejects.toThrow(
-      "does not identify",
-    );
-    const job = {
-      id: 45,
-      run_id: 21,
-      name: check.name,
-      head_sha: BASE,
-      status: "completed",
-      conclusion: "failure",
-    };
-    call.mockResolvedValueOnce(JSON.stringify(job));
-    await expect(
-      client.rerun(pr, { ...check, actions: true }, abort),
-    ).rejects.toThrow("does not match");
-    expect(call.mock.calls.flatMap(([, args]) => args)).not.toContain("POST");
-    call
-      .mockResolvedValueOnce(JSON.stringify({ ...job, head_sha: HEAD }))
-      .mockResolvedValueOnce("");
-    await client.rerun(pr, { ...check, actions: true }, abort);
-    expect(call.mock.lastCall?.[1]).toEqual(
-      expect.arrayContaining([
-        "POST",
-        "repos/acme/widgets/actions/jobs/45/rerun",
-      ]),
-    );
-  });
-
-  it("guards merging and queuing with the approved SHA, without enabling auto-merge", async () => {
-    const { client, call } = fixture();
-    const pr = await client.snapshot(target, abort);
-    call.mockResolvedValueOnce(JSON.stringify({ merged: true, message: "ok" }));
-    expect(await client.merge(pr, abort)).toBe("merged");
-    expect(call.mock.lastCall?.[1]).toEqual(
-      expect.arrayContaining(["PUT", `sha=${HEAD}`, "merge_method=squash"]),
-    );
-    call.mockResolvedValueOnce(
-      JSON.stringify({
-        data: { enqueuePullRequest: { mergeQueueEntry: { id: "MQ_1" } } },
-      }),
-    );
-    expect(await client.merge({ ...pr, queue: "required" }, abort)).toBe(
-      "queued",
-    );
-    expect(call.mock.lastCall?.[1]).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("expectedHeadOid:$head"),
-        `head=${HEAD}`,
-      ]),
-    );
-  });
+  await call("gh", ["api"], signal).catch((error: { retryAt: number }) =>
+    expect(error.retryAt - Date.now()).toBeGreaterThan(74_000),
+  );
 });
 
 const probe = process.env.PIPKIN_BABYSIT_READONLY_PR;
 it.skipIf(!probe)(
-  "reads a real PR using the authenticated GitHub GraphQL and branch rules APIs",
+  "reads a real PR and compares light and full evidence, reporting the GraphQL cost",
   async () => {
     const run = promisify(execFile);
-    const gh = new GitHub(
+    const client = new GitHub(
       command(
         async (file, args, options) => ({
           ...(await run(file, args, {
@@ -228,8 +175,15 @@ it.skipIf(!probe)(
         process.cwd(),
       ),
     );
-    const pr = await gh.snapshot(parseTarget(probe!), abort);
-    expect(pr.head).toMatch(/^[0-9a-f]{40}$/);
-    expect(pr.title).not.toBe("");
+    const prTarget = parseTarget(probe!);
+    const light = await client.observe(prTarget, signal);
+    const lightCost = client.cost;
+    const full = await client.snapshot(prTarget, signal);
+    console.log(
+      `GraphQL points: ${lightCost} light, ${client.cost} full; ${full.pr.discussions.length} discussions`,
+    );
+    expect(full.signature).toBe(light.signature);
+    expect(full.pr.title).not.toBe("");
+    expect(lightCost).toBeGreaterThan(0);
   },
 );
