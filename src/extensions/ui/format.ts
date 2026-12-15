@@ -311,16 +311,16 @@ export function buildFooterLines(
     );
     lines.push(chosen.left + gap + chosen.right);
   } else {
-    const leftWidth = visibleWidth(fullLeft);
-    const availableForRight = Math.max(0, width - leftWidth - minGap);
+    const compactLeft = renderFooterLeft(left, MIN_BRANCH_WIDTH);
+    const availableForRight = width - visibleWidth(compactLeft) - minGap;
     if (availableForRight > 0) {
       lines.push(
-        fullLeft +
-          " ".repeat(Math.max(0, width - leftWidth - availableForRight)) +
+        compactLeft +
+          " ".repeat(minGap) +
           truncateToWidth(rightWithoutWindow, availableForRight, ""),
       );
     } else {
-      lines.push(truncateToWidth(fullLeft, width));
+      lines.push(truncateToWidth(compactLeft, width));
     }
   }
 

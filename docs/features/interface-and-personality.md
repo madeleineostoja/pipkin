@@ -19,7 +19,9 @@ Cache hit rate appears after cache activity exists. It is the token-weighted bra
 
 The Catppuccin semantic colors and custom footer field placement remain Pipkin-owned. Pi settings do not recreate this layout.
 
-A long Git branch yields to the complete model/cost/cache/context segment before the optional context-window detail is removed. Sandbox, Readonly, and Papercuts publish source-owned `normal`, `warning`, or `error` statuses. Papercuts keeps its open-finding footer count and `/papercuts` browser; its [typed tools](workflow-tools.md#papercuts) do not turn that status into an authorized work queue. Sandbox becomes warning-yellow and shows its active-runtime denial count after a confirmed direct-tool or kernel Bash write denial.
+The footer shortens a long Git branch before dropping the optional context-window size. If the right side still does not fit, the footer keeps the branch short and clips the right side to the space left.
+
+Sandbox, Readonly, and Papercuts publish source-owned `normal`, `warning`, or `error` statuses. Papercuts keeps its open-finding footer count and `/papercuts` browser; its [typed tools](workflow-tools.md#papercuts) do not turn that status into an authorized work queue. Sandbox becomes warning-yellow and shows its active-runtime denial count after a confirmed direct-tool or kernel Bash write denial.
 
 UI also owns the bounded Activity view. Processes publishes queued, running, or waiting work; it owns the records, cleanup, and terminal delivery and removes settled work immediately. The full-width pending-work box has no history. Activity excludes prompts, cwd, raw output, and provider payloads. [Babysit](babysit.md) uses a single live row for the current PR; its optional detail summarizes the current blocker or evidence. The conversation remains the authority for publication decisions and outcomes.
 

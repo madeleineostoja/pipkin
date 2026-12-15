@@ -395,6 +395,39 @@ describe("footer line layout", () => {
     expect(lines[0]).not.toContain("right-with-window");
   });
 
+  it("keeps a long branch shortened when the compact right side must also be clipped", () => {
+    const theme = makePlainTheme();
+    const repository =
+      "establish-the-design-system-foundation-and-component-hf-1646";
+    const branch = `feature/${repository}`;
+    const left = buildFooterLeftSegment(
+      `/workspace/${repository}`,
+      branch,
+      theme,
+    );
+    const width = 112;
+
+    for (const model of [
+      "GPT-6.2 Sol (high)",
+      "Auto (high) → GPT-6.2 Sol (high)",
+    ]) {
+      const right = `${model} · 󰃨 92% · 󰔚  6%`;
+      const [line] = buildFooterLines(
+        width,
+        left,
+        `${right} (272k)`,
+        right,
+        new Map(),
+        theme,
+      );
+
+      expect(line).toContain(`${repository} on `);
+      expect(line).not.toContain(branch);
+      expect(line).toContain(model);
+      expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    }
+  });
+
   it("keeps the existing severe-width fallback after branch and window fitting", () => {
     const lines = buildFooterLines(
       22,
