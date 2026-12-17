@@ -1,5 +1,5 @@
 import type { Location } from "./checkout";
-import { compact, fingerprint, type Snapshot } from "./state";
+import { checkGates, compact, fingerprint, type Snapshot } from "./state";
 
 export type Disposition =
   | "assessed"
@@ -60,13 +60,19 @@ export function outstanding(
       title: "Assess branch update or merge conflict",
     });
   }
+  const { enforced, relevant } = checkGates(pr);
   for (const check of pr.checks) {
     if (check.state === "fail") {
+      const impact = !enforced
+        ? "Blocking (no required checks)"
+        : relevant.includes(check)
+          ? "Blocking (required)"
+          : "Non-blocking (optional)";
       items.push({
         id: `check:${check.id}`,
         kind: "check",
-        evidence: fingerprint([pr.head, check]),
-        title: `Investigate ${compact(check.name, 100)}`,
+        evidence: fingerprint([pr.head, check, impact]),
+        title: `${impact}: ${compact(check.name, 100)}`,
       });
     }
   }

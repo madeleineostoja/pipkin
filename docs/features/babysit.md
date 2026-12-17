@@ -31,7 +31,7 @@ A watch survives compaction but ends on session shutdown. It does not restart on
 
 ## Merge handoff
 
-Babysit uses fresh GitHub requirements and evidence for the **published** revision. Required checks, approvals and other enforced gates must be satisfied. If rules do not require checks or review, it uses reported CI and waits for explicitly requested reviewers. Optional failures are assessed and disclosed, not automatically treated as required. No checks reported is not the same as passing CI. Missing or stale evidence does not establish readiness.
+Babysit uses fresh GitHub requirements and evidence for the **published** revision. Required checks, approvals and other enforced gates must be satisfied. The agent reports blocking CI failures first and separates non-blocking failures when proposing fixes. If any checks are required, only required checks block on failure. Otherwise Babysit treats every reported failure as blocking. It also waits for explicitly requested reviewers. No checks reported is not the same as passing CI. Missing or stale evidence does not establish readiness.
 
 The agent also checks for substantive unanswered feedback, unpublished work, unresolved user decisions and material caveats. For an ordinary ready PR it reports the evidence and ends the watch. If you then ask it to merge or enqueue, it revalidates that handoff and targets the exact published revision. A stale handoff needs reassessment. Babysit keeps watching if auto-merge is already enabled or the PR is in the merge queue. When the PR requires a queue, it also keeps watching while it waits for your enqueue decision, then observes the queue outcome. Babysit does not enable auto-merge or bypass the queue.
 
