@@ -17,7 +17,7 @@ The agent considers related failures and complete review discussions together, i
 
 Reply naturally: “Push both fixes, but leave Alice's thread open,” or “Go ahead and publish straightforward CI fixes on this PR; ask about everything else.” Starting Babysit authorises investigation, routine local preparation and one kind of publication: a safe mechanical rebase. The agent can force-push without asking if it verifies that the rebase onto the current base preserves the PR's changes, includes no unpublished work and needs no conflict resolution. It uses `--force-with-lease` against the exact published head from before the rebase so it cannot overwrite a newer push.
 
-By default the agent asks before other pushes, posting replies, resolving threads or requesting another review. Standing instructions apply only to the watch. Merging or enqueueing always needs separate, explicit direction. Publishing to an auto-merge PR can itself lead to a merge; that consequence must be clear before publication.
+By default the agent asks before other pushes, posting replies, resolving threads or requesting another review. Standing instructions apply only to the watch. Manually merging or enqueueing always needs separate, explicit direction. Babysit treats existing auto-merge as intentional. If an authorised action could trigger it, the agent tells you without asking for extra confirmation. Auto-merge does not authorise additional actions.
 
 Starting Babysit also authorises delegation of substantial, bounded investigations when subagents are available. The session agent keeps responsibility for judgement, checkout edits and publication. It can do the work directly without subagents or a particular agent definition.
 
