@@ -15,7 +15,8 @@ import { formatDuration } from "#lib/ui/metrics";
 import type { CodemodeProgress } from "./codemode-progress.js";
 
 type NativeResult = Parameters<ReturnType<typeof toolResultRenderer>>[0];
-type NestedCall = CodemodeToolDetails["calls"][number];
+type PiToolResult = Parameters<NonNullable<ToolRenderers["renderResult"]>>[0];
+type NestedCall = Omit<CodemodeToolDetails["calls"][number], "cost">;
 type TextBlock = { type: "text"; text: string };
 type CompactRenderers = Required<
   Pick<ToolRenderers, "renderCall" | "renderResult">
@@ -136,8 +137,6 @@ function isNestedCall(value: unknown): value is NestedCall {
     (value.durationMs === undefined ||
       (typeof value.durationMs === "number" &&
         Number.isFinite(value.durationMs))) &&
-    (value.cost === undefined ||
-      (typeof value.cost === "number" && Number.isFinite(value.cost))) &&
     (value.error === undefined || typeof value.error === "string")
   );
 }
@@ -379,10 +378,28 @@ function codemodeRenderers(progress?: CodemodeProgress): CompactRenderers {
   };
 }
 
+function withoutCodemodeCosts(result: PiToolResult): PiToolResult {
+  const details = result.details;
+  if (!isRecord(details) || !Array.isArray(details.calls)) {
+    return result;
+  }
+  // Give native rendering a display-only copy; retain the original usage data.
+  return {
+    ...result,
+    details: {
+      ...details,
+      calls: details.calls.map((call: unknown) =>
+        isRecord(call) && "cost" in call ? { ...call, cost: undefined } : call,
+      ),
+    },
+  };
+}
+
 function compactWithNativeExpansion(
   compact: CompactRenderers,
   next: () => ToolRenderers | undefined,
   progress?: CodemodeProgress,
+  displayResult?: (result: PiToolResult) => PiToolResult,
 ): ToolRenderers {
   return {
     renderCall(args: unknown, theme: Theme, context: NativeRenderContext) {
@@ -415,7 +432,12 @@ function compactWithNativeExpansion(
         return compact.renderResult(result, options, theme, context);
       }
       const nativeContext = { ...context, lastComponent: undefined };
-      const output = native.renderResult(result, options, theme, nativeContext);
+      const output = native.renderResult(
+        displayResult ? displayResult(result) : result,
+        options,
+        theme,
+        nativeContext,
+      );
       if (context.state.expandedCallRendered || !native.renderCall) {
         return output;
       }
@@ -444,6 +466,7 @@ export function resolveNativeToolRenderers(
       codemodeRenderers(progress),
       next,
       progress,
+      withoutCodemodeCosts,
     );
   }
   if (name === "tool_search") {

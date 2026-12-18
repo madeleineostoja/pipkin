@@ -144,36 +144,6 @@ describe("footer segments", () => {
     expect(result).toBe("pipkin on  main");
   });
 
-  it("formats billable and subscription right segments differently", () => {
-    const theme = makePlainTheme();
-
-    const billable = buildRightSegment(
-      { name: "GPT-5.5", id: "openai-codex/gpt-5.5" },
-      "high",
-      0.04,
-      { percent: 12, contextWindow: 272000 },
-      false,
-      theme,
-      true,
-    );
-    const subscription = buildRightSegment(
-      { name: "Claude Sonnet 4.6", id: "claude-sonnet" },
-      "high",
-      0.04,
-      { percent: 12, contextWindow: 200000 },
-      true,
-      theme,
-      true,
-    );
-
-    expect(billable).toContain("GPT-5.5 (high)");
-    expect(billable).toContain("$0.04");
-    expect(billable).toContain("12% (272k)");
-    expect(subscription).toContain("Claude Sonnet 4.6 (high)");
-    expect(subscription).not.toContain("$");
-    expect(subscription).toContain("12% (200k)");
-  });
-
   it("keeps routed identity in the model field with existing colors and width bounds", () => {
     const theme = makeSpyTheme();
     const model = {
@@ -188,18 +158,14 @@ describe("footer segments", () => {
     const right = buildRightSegment(
       model,
       "high",
-      0.04,
       { percent: 12, contextWindow: 272000 },
-      false,
       theme,
       true,
     );
     const compact = buildRightSegment(
       model,
       "high",
-      0.04,
       { percent: 12, contextWindow: 272000 },
-      false,
       theme,
       false,
     );
@@ -234,9 +200,7 @@ describe("footer segments", () => {
     const result = buildRightSegment(
       { name: "Custom Name", id: "provider/model-id", provider: "custom" },
       "off",
-      0,
       { percent: 12, contextWindow: 272000 },
-      false,
       makePlainTheme(),
       false,
       true,
@@ -355,8 +319,8 @@ describe("footer line layout", () => {
       "feature/a-very-long-branch-name",
       theme,
     );
-    const rightWithWindow = "Model (high) · $0.04 · 󰃨 76% · 50% (128k)";
-    const rightWithoutWindow = "Model (high) · $0.04 · 󰃨 76% · 50%";
+    const rightWithWindow = "Model (high) · 󰃨 76% · 50% (128k)";
+    const rightWithoutWindow = "Model (high) · 󰃨 76% · 50%";
     const wide = buildFooterLines(
       120,
       left,
@@ -477,36 +441,25 @@ describe("cache hit rate formatting", () => {
     expect(formatCacheHitRate(99.99)).toBe("󰃨 100%");
   });
 
-  it("shows cache hit rate between cost and context", () => {
+  it("shows cache hit rate between the model and context", () => {
     const result = buildRightSegment(
       { name: "Test" },
       "off",
-      0.01,
       { percent: 50, contextWindow: 128000 },
-      false,
       makePlainTheme(),
       true,
       false,
       75.5,
     );
 
-    expect(result).toContain("Test (off)");
-    expect(result).toContain("$0.01");
-    expect(result).toContain("󰃨 76%");
-    expect(result).toContain("50% (128k)");
-
-    const parts = result.split(" · ");
-    expect(parts[2]).toContain("󰃨 76%");
-    expect(parts[3]).toContain("50%");
+    expect(result).toBe("Test (off) · 󰃨 76% · 󰔚  50% (128k)");
   });
 
   it("omits cache hit rate when undefined", () => {
     const result = buildRightSegment(
       { name: "Test" },
       "off",
-      0.01,
       { percent: 50, contextWindow: 128000 },
-      false,
       makePlainTheme(),
       true,
       false,

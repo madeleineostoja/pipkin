@@ -761,6 +761,7 @@ describe("Pipkin bundle", () => {
               status: "error",
               error: "Write denied.\nRead-only repository.",
               durationMs: 1000,
+              cost: 0.002,
             },
           ],
         },
@@ -773,7 +774,15 @@ describe("Pipkin bundle", () => {
         expandedContext,
       );
       const nativeResult = codemode.renderResult!(
-        result,
+        {
+          ...result,
+          details: {
+            calls: result.details.calls.map((call) => ({
+              ...call,
+              cost: undefined,
+            })),
+          },
+        },
         expandedContext,
         theme,
         { ...expandedContext, lastComponent: undefined },
@@ -784,7 +793,8 @@ describe("Pipkin bundle", () => {
         .map((line) => stripVTControlCharacters(line).trimEnd())
         .join("\n");
       expect(rendered).toContain("✓ models.classify");
-      expect(rendered).toContain("$0.0010");
+      expect(rendered).not.toContain("$");
+      expect(rendered).not.toContain("Model calls:");
       expect(rendered).toContain('✗ write {"path":"a"}');
       expect(rendered).toContain("Write denied.");
       expect(rendered).toContain("Read-only repository.");
@@ -910,7 +920,7 @@ describe("Pipkin bundle", () => {
         code,
       );
       expect(codeRow.resultHtmlExpanded).toContain("Detailed nested failure.");
-      expect(codeRow.resultHtmlExpanded).toContain("$0.0010");
+      expect(codeRow.resultHtmlExpanded).not.toContain("$0.0010");
       expect(mcpRow.resultHtmlExpanded).toContain("MCP_EXPANDED_ONLY");
       expect(mcpRow.resultHtmlExpanded).toContain("Historical result.");
     } finally {

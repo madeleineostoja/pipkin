@@ -3,7 +3,7 @@ import type {
   ExtensionContext,
   SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { getAverageCacheHitRate, getFooterCostInfo } from "./cost.js";
+import { getAverageCacheHitRate } from "./cache-hit-rate.js";
 import { getFooterModel } from "./model.js";
 import {
   buildFooterLines,
@@ -32,11 +32,6 @@ export function installFooter(pi: ExtensionAPI): void {
             const model = ctx.model;
             const thinkingLevel = pi.getThinkingLevel();
             const branchEntries = ctx.sessionManager.getBranch();
-            const { totalCost, hideCost } = getFooterCostInfo(
-              branchEntries,
-              ctx.modelRegistry,
-              model,
-            );
             const contextUsage = ctx.getContextUsage();
             const footerModel = getFooterModel(
               model,
@@ -48,9 +43,7 @@ export function installFooter(pi: ExtensionAPI): void {
             const rightWithWindow = buildRightSegment(
               footerModel,
               thinkingLevel,
-              totalCost,
               contextUsage,
-              hideCost,
               theme,
               true,
               false,
@@ -60,9 +53,7 @@ export function installFooter(pi: ExtensionAPI): void {
             const rightWithoutWindow = buildRightSegment(
               footerModel,
               thinkingLevel,
-              totalCost,
               contextUsage,
-              hideCost,
               theme,
               false,
               false,

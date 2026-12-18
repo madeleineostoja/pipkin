@@ -28,7 +28,6 @@ function makeFakeCtx(
     mode?: "tui" | "rpc" | "json" | "print";
     branch?: unknown[];
     model?: { name?: string; id?: string; provider?: string } | undefined;
-    modelRegistry?: unknown;
     getContextUsage?: () => unknown;
   } = {},
 ) {
@@ -40,10 +39,7 @@ function makeFakeCtx(
     mode: overrides.mode ?? "tui",
     cwd: "/test",
     model: overrides.model,
-    modelRegistry: overrides.modelRegistry ?? {
-      find: () => undefined,
-      isUsingOAuth: () => false,
-    },
+    modelRegistry: { find: () => undefined },
     sessionManager: {
       getBranch: () => overrides.branch ?? [],
     },
@@ -97,7 +93,7 @@ function makeFakeFooterData() {
 }
 
 describe("footer extension", () => {
-  it("preserves subscription hiding behaviour", async () => {
+  it("shows cache and context metrics without a recorded dollar amount", async () => {
     const { pi, handlers } = makeFakePi();
     installFooter(pi);
 
@@ -110,19 +106,17 @@ describe("footer extension", () => {
             provider: "anthropic",
             model: "claude-test",
             usage: {
-              input: 1000,
+              input: 750,
               output: 1000,
+              cacheRead: 250,
+              cacheWrite: 0,
               cost: { input: 0.01, output: 0.02, total: 0.03 },
             },
           },
         },
       ],
-      modelRegistry: {
-        find: () => ({ provider: "anthropic", id: "claude-test" }),
-        isUsingOAuth: (model: { provider?: string }) =>
-          model.provider === "anthropic",
-      },
       model: { provider: "anthropic", id: "claude-test" },
+      getContextUsage: () => ({ percent: 12, contextWindow: 200_000 }),
     });
     const handler = handlers.get("session_start")![0];
     await handler({} as SessionStartEvent, ctx);
@@ -134,6 +128,6 @@ describe("footer extension", () => {
     };
     const lines = footer.render(120);
 
-    expect(lines[0]).not.toContain("$");
+    expect(lines[0]).toContain("claude-test (off) · 󰃨 25% · 󰔚  12% (200k)");
   });
 });

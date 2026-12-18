@@ -8,14 +8,13 @@ The footer presents a width-aware subset of:
 
 - current directory and Git branch;
 - selected model and thinking level, plus the latest successful physical response and its recorded thinking level under a virtual selection;
-- active-branch cost across model switches;
 - prompt-cache hit rate;
 - context-window usage; and
 - ordered extension status such as Readonly mode, Sandbox mode, or pending Papercuts.
 
-Metrics use recorded usage on the active branch, including assistant responses, tool/model calls, compaction and branch summaries, and standalone usage such as cache warming. Pi's top-level tool usage already includes nested calls; UI counts it once, never reconstructing usage from renderer details or child-call metadata. Recorded total costs are authoritative, including prompt-cache charges and zero-cost responses; UI does not estimate prices from the selected model. Model-attributed subscription-auth usage is excluded from cost, while unattributed tool/summary costs remain included. Cost disappears when the branch contains only subscription usage (or before first usage with a physical subscription model selected).
+Cache hit rate appears after cache activity exists. It uses recorded usage on the active branch, including assistant responses, tool/model calls, compaction and branch summaries, and standalone usage such as cache warming. Pi's top-level tool usage already includes nested calls, so UI counts it once. The rate is cache-read tokens divided by input plus cache-read plus cache-write tokens, not an average of per-request percentages.
 
-Cache hit rate appears after cache activity exists. It is the token-weighted branch average: cache-read tokens divided by input plus cache-read plus cache-write tokens across those recorded usage categories, not an average of per-request percentages. Reasoning tokens are already included in output and are not added again. Context usage comes from Pi's runtime, which uses the latest physical response's limits under virtual selection; an unknown window stays unknown. The virtual selector itself is not treated as a physical model with prices or known limits.
+Context usage comes from Pi's runtime, which uses the latest physical response's limits under virtual selection; an unknown window stays unknown. The footer does not display estimated charges.
 
 The Catppuccin semantic colors and custom footer field placement remain Pipkin-owned. Pi settings do not recreate this layout.
 
@@ -35,13 +34,13 @@ UI does not replace Pi's editor, working indicator, selectors, or custom-message
 
 MCP tools, native `codemode`, and native `tool_search` use Pipkin's compact call identities and short result summaries in the interactive transcript and HTML exports. Expanded views delegate to Pi's native renderers when available, including its script highlighting and nested-call presentation; Pipkin does not reformat their arguments or output. Tools without native renderers retain a plain-text fallback, including disconnected MCP history. Expand a tool row with Pi's normal tool-expansion control to inspect details:
 
-| Tool          | Compact view                                                                                                  | Expanded view                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| MCP tools     | Server/tool identity, bounded argument and text previews, errors, and full-output references when present     | Native arguments and returned text/resource references                                       |
-| `codemode`    | Script state, one live elapsed timer, nested-call outcomes and bounded identities, and full-output references | Script, nested-call arguments/statuses/errors/timing/model costs, and returned script output |
-| `tool_search` | Query and number of tools loaded, or an error                                                                 | Native presentation when available; otherwise arguments, loaded names, and returned text     |
+| Tool          | Compact view                                                                                                  | Expanded view                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| MCP tools     | Server/tool identity, bounded argument and text previews, errors, and full-output references when present     | Native arguments and returned text/resource references                                   |
+| `codemode`    | Script state, one live elapsed timer, nested-call outcomes and bounded identities, and full-output references | Script, nested-call arguments/statuses/errors/timing, and returned script output         |
+| `tool_search` | Query and number of tools loaded, or an error                                                                 | Native presentation when available; otherwise arguments, loaded names, and returned text |
 
-Codemode's compact view shows a muted `Preparing script…` label while the call is being prepared, then `Running script…` until live progress takes over. One overall elapsed timer starts when codemode execution begins and updates even without nested-call progress; it disappears at settlement, where Pi's reported wall time remains authoritative. The timer measures waiting too, not proof that a tool is progressing. Completed HTML exports never retain the live timer or transient header labels. Compact progress summaries and running tool rows use neutral text; yellow is reserved for summaries containing failed or cancelled calls, while failed tool rows and script errors remain red. Expanded tool content and colors remain native, with one elapsed label above a live expanded script.
+Codemode's compact view shows a muted `Preparing script…` label while the call is being prepared, then `Running script…` until live progress takes over. One overall elapsed timer starts when codemode execution begins and updates even without nested-call progress; it disappears at settlement, where Pi's reported wall time remains authoritative. The timer measures waiting too, not proof that a tool is progressing. Completed HTML exports never retain the live timer or transient header labels. Compact progress summaries and running tool rows use neutral text; yellow is reserved for summaries containing failed or cancelled calls, while failed tool rows and script errors remain red. Expanded rendering stays native, with one elapsed label above a live expanded script. Pipkin omits per-call and aggregate model cost fields from the rendered view without changing the recorded result.
 
 Codemode's compact roster shows the most recent eight calls in order: `✓` succeeded (green), `✗` failed (red), `…` running (neutral), and `⊘` cancelled (muted). When earlier calls are omitted, an explicit notice points to expansion; aggregate outcome counts still cover every call.
 
@@ -75,7 +74,7 @@ See [Configuration](../configuration.md#model-preset) for model routing.
 
 ## Fresh-session welcome
 
-On an empty fresh TUI startup or `/new`, Personality shows a compact passive identity card with a small kaomoji mascot, a stable varied greeting, and one friendly context signal. Greetings use the optional configured nickname, local time band, and supported continuity; a stable session seed keeps wording fixed across rerenders. The single subline prioritizes changed files, then a recent meaningful session, then the latest commit, and finally a friendly fallback. It deliberately does not repeat repository, branch, model, cost, or other operational UI facts.
+On an empty fresh TUI startup or `/new`, Personality shows a compact passive identity card with a small kaomoji mascot, a stable varied greeting, and one friendly context signal. Greetings use the optional configured nickname, local time band, and supported continuity; a stable session seed keeps wording fixed across rerenders. The single subline prioritizes changed files, then a recent meaningful session, then the latest commit, and finally a friendly fallback. It deliberately does not repeat repository, branch, model, or other operational UI facts.
 
 The card collects its bounded recent-session and read-only Git context before installing, so it never flashes a provisional card. Missing history or Git information simply falls back gracefully. It disappears on first accepted input or a session-name update, and never appears on reload, resume, or fork.
 

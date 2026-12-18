@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatCompactTokens,
-  formatDuration,
-  formatUsdCost,
-} from "./metrics.js";
+import { formatCompactTokens, formatDuration } from "./metrics.js";
 
 describe("metric formatting", () => {
-  it("preserves compact token and USD rounding", () => {
+  it("preserves compact token rounding", () => {
     expect(formatCompactTokens(9_999)).toBe("10.0k");
     expect(formatCompactTokens(10_000)).toBe("10k");
-    expect(formatUsdCost(0.005)).toBe("$0.01");
   });
 
   it("formats elapsed duration and completed progress without runtime state", () => {

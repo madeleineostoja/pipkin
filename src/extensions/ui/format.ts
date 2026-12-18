@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { formatCompactTokens, formatUsdCost } from "#lib/ui/metrics";
+import { formatCompactTokens } from "#lib/ui/metrics";
 import { parsePipkinStatusKey } from "./status.js";
 
 export type ThinkingLevel =
@@ -113,9 +113,7 @@ export function formatCacheHitRate(rate: number): string {
 export function buildRightSegment(
   model: FooterModel,
   thinkingLevel: ThinkingLevel,
-  cost: number,
   contextUsage: ContextUsageInfo,
-  hideCost: boolean,
   theme: Theme,
   includeWindow: boolean,
   includeProvider = false,
@@ -130,10 +128,6 @@ export function buildRightSegment(
     }
   }
   parts.push(modelPart);
-
-  if (!hideCost) {
-    parts.push(theme.fg("muted", formatUsdCost(cost)));
-  }
 
   if (cacheHitRate !== undefined) {
     parts.push(theme.fg("muted", formatCacheHitRate(cacheHitRate)));

@@ -14,13 +14,6 @@ export function formatCompactTokens(n: number): string {
   return `${Math.round(n / 1000000)}M`;
 }
 
-export function formatUsdCost(cost: number): string {
-  const cents = Math.round(cost * 100);
-  const dollars = Math.floor(cents / 100);
-  const remainder = cents % 100;
-  return `$${dollars}.${remainder.toString().padStart(2, "0")}`;
-}
-
 export function formatDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.round(milliseconds / 1000));
   if (seconds < 60) {
