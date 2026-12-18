@@ -398,6 +398,46 @@ describe("Codex OAuth adapter", () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps status without disclosing unknown, malformed or oversized provider errors", async () => {
+    for (const body of [
+      JSON.stringify({ error: { code: "private-code", type: "constructor" } }),
+      "private plain text",
+      JSON.stringify({
+        error: { code: "invalid_encrypted_content", message: "x".repeat(8192) },
+      }),
+    ]) {
+      const adapter = createCodexOAuthAdapter({
+        fetch: vi.fn(async () => new Response(body, { status: 400 })),
+      });
+      const error = await compact(adapter).catch((error: unknown) => error);
+      expect(error).toMatchObject({ code: "http", http: { status: 400 } });
+      expect(error).not.toHaveProperty("http.providerCode");
+      expect(JSON.stringify(error)).not.toContain("private");
+    }
+  });
+
+  it("bounds the wait for a stalled rejection without losing its HTTP status", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const adapter = createCodexOAuthAdapter({
+        fetch: vi.fn(
+          async () =>
+            new Response(new ReadableStream({ cancel }), { status: 400 }),
+        ),
+      });
+      const pending = expect(compact(adapter)).rejects.toMatchObject({
+        code: "http",
+        http: { status: 400 },
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await pending;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("cancels both pending HTTP requests and stalled response bodies", async () => {
     const controller = new AbortController();
     const fetch = vi.fn(

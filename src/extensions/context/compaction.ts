@@ -18,6 +18,8 @@ import {
 } from "@earendil-works/pi-ai";
 import {
   CodexAdapterError,
+  codexHttpReason,
+  type CodexHttpFailure,
   NATIVE_COMPACTION_MARKER,
   checkpointInputItems,
   createCodexOAuthAdapter,
@@ -42,14 +44,23 @@ type NativeCompactionOutcome =
   | { kind: "complete"; compaction: CompactionResult }
   | { kind: "unavailable" }
   | { kind: "cancelled" }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string; http?: CodexHttpFailure };
 
 export type NativeFailureOutcome = "pi" | "cancelled";
+
+export type NativeFailureReport = {
+  reason: string;
+  outcome: NativeFailureOutcome;
+  trigger: SessionBeforeCompactEvent["reason"];
+  estimatedTokens: number;
+  model?: string;
+  contextWindow?: number;
+} & Partial<CodexHttpFailure>;
 
 type CoordinatorOptions = {
   adapter?: NativeAdapter;
   tools?: () => Context["tools"];
-  reportNativeFailure?: (reason: string, outcome: NativeFailureOutcome) => void;
+  reportNativeFailure?: (report: NativeFailureReport) => void;
 };
 
 /** Coordinates Pi's summary algorithm and the provider-specific opaque route. */
@@ -99,9 +110,10 @@ export class CompactionCoordinator {
       }
       this.reportNativeFailure(
         ctx,
+        event,
         native.kind === "failed"
-          ? native.reason
-          : "compatible Codex OAuth route is unavailable",
+          ? native
+          : { reason: "compatible Codex OAuth route is unavailable" },
         "cancelled",
       );
       return { cancel: true };
@@ -116,7 +128,7 @@ export class CompactionCoordinator {
         return { cancel: true };
       }
       if (native.kind === "failed") {
-        this.reportNativeFailure(ctx, native.reason, "pi");
+        this.reportNativeFailure(ctx, event, native, "pi");
       }
     }
     return event.signal.aborted ? { cancel: true } : undefined;
@@ -293,7 +305,11 @@ export class CompactionCoordinator {
       ) {
         return { kind: "cancelled" };
       }
-      return { kind: "failed", reason: nativeFailureReason(error) };
+      return {
+        kind: "failed",
+        reason: nativeFailureReason(error),
+        http: error instanceof CodexAdapterError ? error.http : undefined,
+      };
     }
   }
 
@@ -384,12 +400,22 @@ export class CompactionCoordinator {
 
   private reportNativeFailure(
     ctx: ExtensionContext,
-    reason: string,
+    event: SessionBeforeCompactEvent,
+    { reason, http }: { reason: string; http?: CodexHttpFailure },
     outcome: NativeFailureOutcome,
   ): void {
     try {
       if (this.options.reportNativeFailure) {
-        this.options.reportNativeFailure(reason, outcome);
+        const model = ctx.model;
+        this.options.reportNativeFailure({
+          reason,
+          outcome,
+          trigger: event.reason,
+          estimatedTokens: event.preparation.tokensBefore,
+          ...(model && /^[\w.-]{1,128}$/.test(model.id) && { model: model.id }),
+          contextWindow: model?.contextWindow,
+          ...http,
+        });
         return;
       }
     } catch {
@@ -568,10 +594,8 @@ function nativeFailureReason(error: unknown): string {
       return "provider payload capture failed";
     case "transport":
       return "transport failed";
-    case "http": {
-      const status = /\(([1-5]\d{2})\)$/.exec(error.message)?.[1];
-      return status ? `request failed (${status})` : "request failed";
-    }
+    case "http":
+      return error.http ? codexHttpReason(error.http) : "request failed";
     case "protocol":
       return "provider response was invalid";
     case "validation":

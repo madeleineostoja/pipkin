@@ -34,8 +34,8 @@ export default function (pi: ExtensionAPI): void {
           parameters,
         }));
     },
-    reportNativeFailure: (reason, outcome) => {
-      pi.appendEntry(COMPACTION_FAILURE_ENTRY_TYPE, { reason, outcome });
+    reportNativeFailure: (report) => {
+      pi.appendEntry(COMPACTION_FAILURE_ENTRY_TYPE, report);
     },
   });
 

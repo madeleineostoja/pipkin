@@ -144,7 +144,11 @@ describe("CompactionCoordinator", () => {
     const compact = vi
       .fn()
       .mockRejectedValueOnce(
-        new CodexAdapterError("http", "Codex request failed (503)"),
+        new CodexAdapterError("http", unsafe, {
+          status: 503,
+          requestBytes: 101,
+          inputItems: 1,
+        }),
       )
       .mockRejectedValueOnce(new CodexAdapterError("protocol", unsafe))
       .mockRejectedValueOnce(new Error(unsafe))
@@ -219,10 +223,25 @@ describe("CompactionCoordinator", () => {
       cancel: true,
     });
 
+    const common = {
+      outcome: "pi",
+      trigger: "manual",
+      estimatedTokens: 123,
+      model: nativeModel.id,
+      contextWindow: nativeModel.contextWindow,
+    };
     expect(reportNativeFailure.mock.calls).toEqual([
-      ["request failed (503)", "pi"],
-      ["provider response was invalid", "pi"],
-      ["internal adapter failure", "pi"],
+      [
+        {
+          ...common,
+          reason: "request failed (503)",
+          status: 503,
+          requestBytes: 101,
+          inputItems: 1,
+        },
+      ],
+      [{ ...common, reason: "provider response was invalid" }],
+      [{ ...common, reason: "internal adapter failure" }],
     ]);
     expect(JSON.stringify(reportNativeFailure.mock.calls)).not.toContain(
       "secret-account",
@@ -248,11 +267,82 @@ describe("CompactionCoordinator", () => {
     await expect(
       coordinator.beforeCompact(nativeEvent, ctx),
     ).resolves.toBeUndefined();
-    expect(reportNativeFailure).toHaveBeenLastCalledWith(
-      "provider payload capture failed",
-      "pi",
-    );
+    expect(reportNativeFailure).toHaveBeenLastCalledWith({
+      ...common,
+      reason: "provider payload capture failed",
+    });
     expect(streamSimple).not.toHaveBeenCalled();
+  });
+
+  it("reports a classified Codex rejection with the actual request size, not provider text", async () => {
+    const nativeModel = {
+      ...model,
+      id: "gpt-6.3-astra",
+      provider: "openai-codex",
+      api: "openai-codex-responses",
+      baseUrl: "https://chatgpt.com/backend-api",
+    } as Model<"openai-codex-responses">;
+    const apiKey = `header.${Buffer.from(
+      JSON.stringify({
+        "https://api.openai.com/auth": {
+          chatgpt_account_id: "private-account",
+        },
+      }),
+    ).toString("base64url")}.signature`;
+    const manager = SessionManager.inMemory("/work");
+    manager.appendMessage({
+      role: "user",
+      content: "private work 🔒",
+      timestamp: 1,
+    });
+    const ctx = {
+      ...context().ctx,
+      model: nativeModel,
+      sessionManager: manager,
+      modelRegistry: {
+        getApiKeyAndHeaders: async () => ({ ok: true, apiKey }),
+        isUsingOAuth: () => true,
+      },
+    } as unknown as ExtensionContext;
+    const fetch = vi.fn(async (_url: URL | RequestInfo, _init?: RequestInit) =>
+      Response.json(
+        {
+          error: {
+            type: "invalid_request_error",
+            code: "context_length_exceeded",
+            message: "private work",
+            param: apiKey,
+          },
+        },
+        { status: 400 },
+      ),
+    );
+    const reportNativeFailure = vi.fn();
+    const coordinator = createCompactionCoordinator({
+      adapter: createCodexOAuthAdapter({ fetch }),
+      reportNativeFailure,
+    });
+    await expect(
+      coordinator.beforeCompact(event({ reason: "threshold" }), ctx),
+    ).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledOnce();
+    const body = fetch.mock.calls[0][1]?.body as string;
+    expect(reportNativeFailure.mock.calls).toEqual([
+      [
+        {
+          reason: "context length exceeded (400)",
+          outcome: "pi",
+          trigger: "threshold",
+          model: nativeModel.id,
+          estimatedTokens: 123,
+          contextWindow: nativeModel.contextWindow,
+          status: 400,
+          providerCode: "context_length_exceeded",
+          requestBytes: Buffer.byteLength(body),
+          inputItems: JSON.parse(body).input.length,
+        },
+      ],
+    ]);
   });
 
   it("uses Pi's current prompt while converting prior compaction summaries", async () => {
@@ -786,8 +876,10 @@ describe("CompactionCoordinator", () => {
     expect(textual.streamSimple).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(reportNativeFailure).toHaveBeenCalledWith(
-      "compatible Codex OAuth route is unavailable",
-      "cancelled",
+      expect.objectContaining({
+        reason: "compatible Codex OAuth route is unavailable",
+        outcome: "cancelled",
+      }),
     );
   });
 

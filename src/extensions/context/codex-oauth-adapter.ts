@@ -57,6 +57,36 @@ type Checkpoint = {
   usage: Usage;
 };
 
+const providerReasons = {
+  context_length_exceeded: "context length exceeded",
+  invalid_encrypted_content: "invalid encrypted content",
+  invalid_request_error: "invalid request",
+  invalid_value: "invalid input value",
+  invalid_type: "invalid input type",
+  unsupported_parameter: "unsupported parameter",
+  unsupported_value: "unsupported value",
+  missing_required_parameter: "missing required parameter",
+  unknown_parameter: "unknown parameter",
+} as const;
+
+type ProviderCode = keyof typeof providerReasons;
+export type CodexHttpFailure = {
+  status: number;
+  providerCode?: ProviderCode;
+  requestBytes: number;
+  inputItems: number;
+};
+
+export function codexHttpReason({
+  status,
+  providerCode,
+}: CodexHttpFailure): string {
+  const reason = providerCode
+    ? providerReasons[providerCode]
+    : "request failed";
+  return `${reason} (${status})`;
+}
+
 type AdapterErrorCode =
   | "aborted"
   | "auth"
@@ -70,6 +100,7 @@ export class CodexAdapterError extends Error {
   constructor(
     readonly code: AdapterErrorCode,
     message: string,
+    readonly http?: CodexHttpFailure,
   ) {
     super(message);
     this.name = "CodexAdapterError";
@@ -360,6 +391,7 @@ async function requestCompaction(
     store: false,
     input: [...(input.payload.input as Json[]), { type: "compaction_trigger" }],
   };
+  const serialized = JSON.stringify(body);
   const headers = new Headers(input.model.headers);
   for (const [name, value] of Object.entries(input.auth.headers ?? {})) {
     if (value === null) {
@@ -387,7 +419,7 @@ async function requestCompaction(
       response = await input.fetchFn(input.identity.endpoint, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: serialized,
         signal: input.signal,
       });
     } catch {
@@ -399,17 +431,25 @@ async function requestCompaction(
       throw new CodexAdapterError("transport", "Codex transport failed");
     }
     if (!response.ok) {
-      await response.body?.cancel();
       if (isRetryableStatus(response.status) && attempt < MAX_RETRIES) {
         const delay = retryAfter(response.headers) ?? retryDelay(attempt);
         if (delay <= MAX_RETRY_DELAY_MS) {
+          await response.body?.cancel();
           await input.sleep(delay, input.signal);
           continue;
         }
       }
+      const providerCode = await readProviderCode(response, input.signal);
+      throwIfAborted(input.signal);
       throw new CodexAdapterError(
         response.status === 401 || response.status === 403 ? "auth" : "http",
         `Codex request failed (${response.status})`,
+        {
+          status: response.status,
+          ...(providerCode && { providerCode }),
+          requestBytes: Buffer.byteLength(serialized),
+          inputItems: body.input.length,
+        },
       );
     }
     try {
@@ -431,6 +471,56 @@ async function requestCompaction(
       throw new CodexAdapterError("transport", "Codex stream failed");
     }
   }
+}
+
+// Diagnostics must not hold up fallback on a stalled or oversized error body.
+// Never pass through provider text, even in fields named "code" or "type".
+async function readProviderCode(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<ProviderCode | undefined> {
+  if (!response.body) {
+    return undefined;
+  }
+  const bytes = new Uint8Array(8192);
+  let size = 0;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 1000);
+  try {
+    await response.body.pipeTo(
+      new WritableStream<Uint8Array>({
+        write(chunk) {
+          if (size + chunk.length > bytes.length) {
+            throw new RangeError("error body too large");
+          }
+          bytes.set(chunk, size);
+          size += chunk.length;
+        },
+      }),
+      {
+        signal: signal
+          ? AbortSignal.any([signal, timeout.signal])
+          : timeout.signal,
+      },
+    );
+    const data: unknown = JSON.parse(
+      new TextDecoder().decode(bytes.subarray(0, size)),
+    );
+    if (!isObject(data)) {
+      return undefined;
+    }
+    const error = isObject(data.error) ? data.error : data;
+    for (const key of [error.code, error.type]) {
+      if (typeof key === "string" && Object.hasOwn(providerReasons, key)) {
+        return key as ProviderCode;
+      }
+    }
+  } catch {
+    // Status and request measurements are still available.
+  } finally {
+    clearTimeout(timer);
+  }
+  return undefined;
 }
 
 function appendHeaderToken(

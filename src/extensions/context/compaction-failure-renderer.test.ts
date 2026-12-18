@@ -42,12 +42,15 @@ describe("compaction failure entry renderer", () => {
     expect(error).toContain("Compaction was cancelled.");
 
     const piFallback = render({
-      reason: "internal adapter failure",
+      reason: "context length exceeded (400)",
       outcome: "pi",
     });
     expect(piFallback).toContain("[fg:warning]");
-    expect(piFallback).toContain("Falling back to Pi's active-model");
-    expect(piFallback).toContain("compaction.");
+    expect(piFallback).toContain(
+      "Native compaction failed: context length exceeded (400).",
+    );
+    expect(piFallback).toContain("Falling back to Pi's");
+    expect(piFallback).toContain("active-model compaction.");
 
     const terminal = render({
       terminal: true,

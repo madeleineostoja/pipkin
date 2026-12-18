@@ -116,8 +116,10 @@ describe("Native compaction recovery", () => {
         expect(adapter.compact).toHaveBeenCalledOnce();
         if (route === "initial native failure") {
           expect(reportNativeFailure).toHaveBeenCalledWith(
-            "transport failed",
-            "pi",
+            expect.objectContaining({
+              reason: "transport failed",
+              outcome: "pi",
+            }),
           );
         } else {
           expect(reportNativeFailure).not.toHaveBeenCalled();
