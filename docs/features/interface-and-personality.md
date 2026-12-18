@@ -18,7 +18,7 @@ Context usage comes from Pi's runtime, which uses the latest physical response's
 
 The Catppuccin semantic colors and custom footer field placement remain Pipkin-owned. Pi settings do not recreate this layout.
 
-The footer shortens a long Git branch before dropping the optional context-window size. If the right side still does not fit, the footer keeps the branch short and clips the right side to the space left.
+When the directory name and Git branch match exactly, the footer shows the name once with the branch icon. Otherwise, they share the available space, and a short name leaves more room for the other. The footer shortens long names in the middle to keep issue IDs at either end visible. If space is still tight, it drops the context-window size before clipping the remaining session details.
 
 Sandbox, Readonly, and Papercuts publish source-owned `normal`, `warning`, or `error` statuses. Papercuts keeps its open-finding footer count and `/papercuts` browser; its [typed tools](workflow-tools.md#papercuts) do not turn that status into an authorized work queue. Sandbox becomes warning-yellow and shows its active-runtime denial count after a confirmed direct-tool or kernel Bash write denial.
 

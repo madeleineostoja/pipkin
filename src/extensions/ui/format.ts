@@ -1,5 +1,9 @@
 import { basename } from "node:path";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { formatCompactTokens } from "#lib/ui/metrics";
 import { parsePipkinStatusKey } from "./status.js";
@@ -74,10 +78,23 @@ export function formatContextPercent(
   return theme.fg(getContextColor(percent), `${num}%`);
 }
 
-export type FooterLeftSegment = Readonly<{
-  repository: string;
-  branch?: string;
-}>;
+const MIN_NAME_WIDTH = 10;
+
+function shortenName(name: string, width: number): string {
+  const full = visibleWidth(name);
+  if (full <= width) {
+    return name;
+  }
+  const head = Math.floor(width / 2);
+  const tail = width - head - 1;
+  return (
+    sliceByColumn(name, 0, head, true) +
+    "…" +
+    sliceByColumn(name, full - tail, tail, true)
+  );
+}
+
+export type FooterLeftSegment = (width: number) => string;
 
 export function buildFooterLeftSegment(
   cwd: string,
@@ -85,25 +102,41 @@ export function buildFooterLeftSegment(
   theme: Theme,
 ): FooterLeftSegment {
   const name = basename(cwd) || cwd;
-  return {
-    repository: theme.bold(theme.fg("accent", name)),
-    ...(branch
-      ? {
-          branch: `${theme.fg("dim", "on")} ${theme.bold(
-            theme.fg("accent", ` ${branch}`),
-          )}`,
-        }
-      : {}),
-  };
-}
+  const accent = (text: string) => theme.bold(theme.fg("accent", text));
+  if (!branch || name === branch) {
+    const prefix = branch ? " " : "";
+    return (width) =>
+      accent(
+        prefix +
+          shortenName(
+            name,
+            Math.max(MIN_NAME_WIDTH, width - visibleWidth(prefix)),
+          ),
+      );
+  }
 
-export function buildLeftSegment(
-  cwd: string,
-  branch: string | null,
-  theme: Theme,
-): string {
-  const left = buildFooterLeftSegment(cwd, branch, theme);
-  return left.branch ? `${left.repository} ${left.branch}` : left.repository;
+  const separator = ` ${theme.fg("dim", "on")} `;
+  const overhead = visibleWidth(separator + " ");
+  const directoryWidth = visibleWidth(name);
+  const branchWidth = visibleWidth(branch);
+  return (width) => {
+    const budget = Math.max(0, width - overhead);
+    // Split evenly, giving any space a short name doesn't need to its neighbour.
+    const directory = Math.max(
+      MIN_NAME_WIDTH,
+      Math.floor(budget / 2),
+      budget - branchWidth,
+    );
+    const ref = Math.max(
+      MIN_NAME_WIDTH,
+      budget - Math.min(directoryWidth, directory),
+    );
+    return (
+      accent(shortenName(name, directory)) +
+      separator +
+      accent(" " + shortenName(branch, ref))
+    );
+  };
 }
 
 export function formatCacheHitRate(rate: number): string {
@@ -233,21 +266,6 @@ export function buildStatusLine(
   return sorted.join("  ");
 }
 
-const MIN_BRANCH_WIDTH = 12;
-
-function renderFooterLeft(
-  left: string | FooterLeftSegment,
-  branchWidth?: number,
-): string {
-  if (typeof left === "string") {
-    return left;
-  }
-  if (!left.branch || branchWidth === undefined) {
-    return left.branch ? `${left.repository} ${left.branch}` : left.repository;
-  }
-  return `${left.repository} ${truncateToWidth(left.branch, branchWidth)}`;
-}
-
 export function buildFooterLines(
   width: number,
   left: string | FooterLeftSegment,
@@ -257,65 +275,26 @@ export function buildFooterLines(
   theme: Theme,
 ): string[] {
   const lines: string[] = [];
-  const fullLeft = renderFooterLeft(left);
   const minGap = 2;
+  let right = rightWithWindow;
+  const fitLeft = (detail: string) =>
+    typeof left === "string"
+      ? left
+      : left(width - minGap - visibleWidth(detail));
+  let identity = fitLeft(right);
+  if (visibleWidth(identity) + minGap + visibleWidth(right) > width) {
+    right = rightWithoutWindow;
+    identity = fitLeft(right);
+  }
 
-  const fitBranch = (right: string): string | undefined => {
-    if (typeof left === "string" || !left.branch) {
-      return undefined;
-    }
-    const available =
-      width - visibleWidth(left.repository) - 1 - minGap - visibleWidth(right);
-    if (available < MIN_BRANCH_WIDTH) {
-      return undefined;
-    }
-    return renderFooterLeft(left, available);
-  };
-
-  const chooseRight = (): { left: string; right: string } | undefined => {
-    if (
-      visibleWidth(fullLeft) + minGap + visibleWidth(rightWithWindow) <=
-      width
-    ) {
-      return { left: fullLeft, right: rightWithWindow };
-    }
-    const branchWithWindow = fitBranch(rightWithWindow);
-    if (branchWithWindow) {
-      return { left: branchWithWindow, right: rightWithWindow };
-    }
-    if (
-      visibleWidth(fullLeft) + minGap + visibleWidth(rightWithoutWindow) <=
-      width
-    ) {
-      return { left: fullLeft, right: rightWithoutWindow };
-    }
-    const branchWithoutWindow = fitBranch(rightWithoutWindow);
-    return branchWithoutWindow
-      ? { left: branchWithoutWindow, right: rightWithoutWindow }
-      : undefined;
-  };
-
-  const chosen = chooseRight();
-  if (chosen) {
-    const gap = " ".repeat(
-      Math.max(
-        0,
-        width - visibleWidth(chosen.left) - visibleWidth(chosen.right),
-      ),
-    );
-    lines.push(chosen.left + gap + chosen.right);
+  const remaining = width - visibleWidth(identity);
+  if (remaining <= minGap) {
+    lines.push(truncateToWidth(identity, width));
   } else {
-    const compactLeft = renderFooterLeft(left, MIN_BRANCH_WIDTH);
-    const availableForRight = width - visibleWidth(compactLeft) - minGap;
-    if (availableForRight > 0) {
-      lines.push(
-        compactLeft +
-          " ".repeat(minGap) +
-          truncateToWidth(rightWithoutWindow, availableForRight, ""),
-      );
-    } else {
-      lines.push(truncateToWidth(compactLeft, width));
-    }
+    const detail = truncateToWidth(right, remaining - minGap, "");
+    lines.push(
+      identity + " ".repeat(remaining - visibleWidth(detail)) + detail,
+    );
   }
 
   if (statuses.size > 0) {

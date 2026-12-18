@@ -4,7 +4,6 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import {
   buildFooterLines,
   buildFooterLeftSegment,
-  buildLeftSegment,
   buildRightSegment,
   buildStatusLine,
   formatCacheHitRate,
@@ -135,11 +134,11 @@ describe("compact footer formatting", () => {
 
 describe("footer segments", () => {
   it("shows cwd basename and branch when available", () => {
-    const result = buildLeftSegment(
+    const result = buildFooterLeftSegment(
       "/Users/mads/Code/pipkin",
       "main",
       makePlainTheme(),
-    );
+    )(80);
 
     expect(result).toBe("pipkin on  main");
   });
@@ -359,7 +358,27 @@ describe("footer line layout", () => {
     expect(lines[0]).not.toContain("right-with-window");
   });
 
-  it("keeps a long branch shortened when the compact right side must also be clipped", () => {
+  it("shows matching worktree and branch names once and preserves both ends", () => {
+    const name = "hf-1646-design-system-foundation";
+    const left = buildFooterLeftSegment(
+      `/workspace/${name}`,
+      name,
+      makePlainTheme(),
+    );
+    expect(left(80)).toBe(` ${name}`);
+    expect(left(19)).toBe(" hf-1646-…undation");
+  });
+
+  it("gives a long directory the space left by a short branch", () => {
+    const left = buildFooterLeftSegment(
+      "/workspace/establish-design-system-hf-1646",
+      "main",
+      makePlainTheme(),
+    );
+    expect(left(25)).toBe("establi…hf-1646 on  main");
+  });
+
+  it("shares space between long names before dropping the window size", () => {
     const theme = makePlainTheme();
     const repository =
       "establish-the-design-system-foundation-and-component-hf-1646";
@@ -385,14 +404,13 @@ describe("footer line layout", () => {
         theme,
       );
 
-      expect(line).toContain(`${repository} on `);
-      expect(line).not.toContain(branch);
-      expect(line).toContain(model);
+      expect(line).toMatch(/^establish.*….*hf-1646 on  feature\/.*….*hf-1646/);
+      expect(line).toContain(`${right} (272k)`);
       expect(visibleWidth(line)).toBeLessThanOrEqual(width);
     }
   });
 
-  it("keeps the existing severe-width fallback after branch and window fitting", () => {
+  it("clips the identity when even the shortened names cannot fit", () => {
     const lines = buildFooterLines(
       22,
       buildFooterLeftSegment(
