@@ -388,6 +388,9 @@ async function requestCompaction(
   }
   const body = {
     ...input.payload,
+    // Pi clamps ordinary output near the context limit. Codex requires at least
+    // 20,000 tokens if a compaction trigger specifies an output limit.
+    max_output_tokens: undefined,
     store: false,
     input: [...(input.payload.input as Json[]), { type: "compaction_trigger" }],
   };

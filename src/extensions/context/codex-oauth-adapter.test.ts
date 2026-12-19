@@ -280,6 +280,7 @@ describe("Codex OAuth adapter", () => {
         })),
       },
     });
+    payload.max_output_tokens = 9788;
     const result = await compact(adapter, {
       payload,
       sessionId: "session",
@@ -315,7 +316,10 @@ describe("Codex OAuth adapter", () => {
       "existing_feature, remote_compaction_v2",
     );
     expect(headers.get("session-id")).toBe("session");
-    expect(JSON.parse(request?.body as string).input).toEqual([
+    const body = JSON.parse(request?.body as string);
+    expect(body).not.toHaveProperty("max_output_tokens");
+    expect(payload.max_output_tokens).toBe(9788);
+    expect(body.input).toEqual([
       ...(payload.input as unknown[]),
       { type: "compaction_trigger" },
     ]);
