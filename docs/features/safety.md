@@ -35,6 +35,8 @@ Sandbox admits the canonical repository workspace, required Git administration, 
 
 The built-in macOS profile permits signals, including `SIGTERM`, to processes in the same sandbox. To stop work across Bash calls, start it as a managed Process and use `process_stop`; that stops the owned process group without granting authority over unrelated PIDs. From an unsandboxed macOS terminal, `PIPKIN_SEATBELT_SMOKE=1 npm test -- src/extensions/sandbox/bash.test.ts` exercises the installed kernel profile.
 
+Sandbox permits file watchers to look up the macOS `com.apple.FSEvents` Mach service. This permission is not limited to writable roots and does not grant write access.
+
 On macOS, Sandbox permits System V shared memory and semaphores and the POSIX shared-memory lifecycle for names of the form `/PostgreSQL.<digits>`. This lets local PostgreSQL use its normal dynamic shared memory backend without a per-project override. Other applications do not gain a general POSIX shared-memory grant. These permissions apply to subprocesses and are not scoped to the checkout; they can reach IPC objects the current user already has permission to access.
 
 On macOS, Sandbox also permits Mach registration and lookup of PID-suffixed rendezvous services for Chromium, Google Chrome, and Chrome for Testing, regardless of launcher. This allows the browser and its helpers to find each other; it does not grant other browser-specific permissions. The rule matches service names, not executable identity, so any subprocess can use matching names.

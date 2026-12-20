@@ -24,6 +24,7 @@ describe("Sandbox Seatbelt profile", () => {
     expect(SANDBOX_PROFILE).toContain("(allow file-read*)");
     expect(SANDBOX_PROFILE).toContain("(allow network*)");
     expect(SANDBOX_PROFILE).toContain("(allow process-exec)");
+    expect(SANDBOX_PROFILE).toContain('(global-name "com.apple.FSEvents")');
     expect(SANDBOX_PROFILE).toContain(
       '(global-name "com.apple.system.opendirectoryd.libinfo")',
     );
