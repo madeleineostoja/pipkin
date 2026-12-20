@@ -40,7 +40,7 @@ Set the `utility` model preset for automatic session naming. Enable native `code
 - **Readonly** independently queues confirmations before resolved `edit` and `write` calls.
 - **Context** conservatively prunes consumed stale or superseded tool output through native boundary edits, uses Pi’s current model for textual compaction, uses server checkpoints for eligible Codex OAuth sessions with visible failure reasons, session diagnostics and replay recovery guidance, and preserves original results and immutable execution evidence for `read_output`.
 - **Processes** runs foreground non-interactive commands while the main agent continues independent work.
-- **[Babysit](docs/features/babysit.md)** lets the session agent tend the checked-out GitHub PR, distinguish blocking from non-blocking CI failures, investigate review feedback, publish safe mechanical rebases without asking even when auto-merge is enabled, and bring you decisions in chat.
+- **[Babysit](docs/features/babysit.md)** lets the session agent tend the checked-out GitHub PR (including private repos on GitHub Free), distinguish blocking from non-blocking CI failures, investigate review feedback, publish safe mechanical rebases without asking even when auto-merge is enabled, and bring you decisions in chat.
 
 [Safety →](docs/features/safety.md) · [Context →](docs/features/context.md)
 

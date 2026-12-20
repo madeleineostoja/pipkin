@@ -30,6 +30,7 @@ function fixture(listen?: Listen) {
     idle: true,
     branch: "fix/reconnect",
     outage: false,
+    rulesError: "",
     light: 0,
     full: 0,
     throttle: false,
@@ -58,7 +59,9 @@ function fixture(listen?: Listen) {
         return ok(JSON.stringify(response));
       }
       if (args.some((arg) => arg.includes("/rules/branches/"))) {
-        return ok("[[]]");
+        return state.rulesError
+          ? { code: 1, stdout: "", stderr: state.rulesError }
+          : ok("[[]]");
       }
       if (args.some((arg) => arg.endsWith("/actions/runs"))) {
         return ok('[{"workflow_runs":[]}]');
@@ -407,6 +410,24 @@ it("uses reported query cost to slow observation on a shared quota", async () =>
   await f.start();
   await vi.advanceTimersByTimeAsync(40_000);
   expect(f.state.light).toBe(1);
+});
+
+it("uses fallback CI through merge validation on a Free private repository", async () => {
+  const f = fixture();
+  f.check.isRequired = false;
+  f.state.rulesError =
+    "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n";
+  await f.start();
+  await vi.advanceTimersByTimeAsync(61_000);
+  const id = f.watch.inspect(0).watch;
+  await f.watch.handoff(id, f.item("handoff").version, signal);
+  await expect(f.watch.validate(HEAD, signal)).resolves.toMatchObject({
+    head: HEAD,
+  });
+  f.state.rulesError = "gh: Resource not accessible by integration (HTTP 403)";
+  await expect(f.watch.validate(HEAD, signal)).rejects.toThrow(
+    "Resource not accessible",
+  );
 });
 
 it("revalidates fresh evidence on handoff and refuses to validate a stale merge decision", async () => {

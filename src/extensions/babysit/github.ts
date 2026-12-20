@@ -636,19 +636,27 @@ export class GitHub {
     if (pr.state !== "OPEN") {
       return { pr, signature };
     }
-    const rules = z
-      .array(z.array(rule))
-      .parse(
-        await this.api(
-          [
-            `repos/${pr.target.owner}/${pr.target.repo}/rules/branches/${encodeURIComponent(pr.baseBranch)}`,
-            "--paginate",
-            "--slurp",
-          ],
-          signal,
-        ),
-      )
-      .flat();
+    const pages = await this.api(
+      [
+        `repos/${pr.target.owner}/${pr.target.repo}/rules/branches/${encodeURIComponent(pr.baseBranch)}`,
+        "--paginate",
+        "--slurp",
+      ],
+      signal,
+    ).catch((error: unknown) => {
+      // Free private repositories cannot use rulesets. Other 403s may hide enforced rules.
+      if (
+        error instanceof CommandError &&
+        error.retryAt === undefined &&
+        /^gh: Upgrade to GitHub (?:Pro|Team) or make this repository public to enable this feature\. \(HTTP 403\)$/.test(
+          error.message,
+        )
+      ) {
+        return [];
+      }
+      throw error;
+    });
+    const rules = z.array(z.array(rule)).parse(pages).flat();
     const checks = new Set(pr.requiredChecks);
     for (const { type, parameters: p } of rules) {
       if (type === "required_status_checks") {

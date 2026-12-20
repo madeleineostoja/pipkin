@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { expect, it, vi } from "vitest";
 import {
   BASE,
@@ -160,18 +159,20 @@ const probe = process.env.PIPKIN_BABYSIT_READONLY_PR;
 it.skipIf(!probe)(
   "reads a real PR and compares light and full evidence, reporting the GraphQL cost",
   async () => {
-    const run = promisify(execFile);
     const client = new GitHub(
       command(
-        async (file, args, options) => ({
-          ...(await run(file, args, {
-            cwd: options.cwd,
-            signal: options.signal,
-            timeout: options.timeout,
-            maxBuffer: options.maxBuffer,
-          })),
-          code: 0,
-        }),
+        (file, args, options) =>
+          new Promise((resolve, reject) => {
+            // Like Pi, return nonzero exit codes so command() can interpret gh errors.
+            execFile(file, args, options, (error, stdout, stderr) => {
+              const code = error ? error.code : 0;
+              if (typeof code === "number") {
+                resolve({ code, stdout, stderr });
+              } else {
+                reject(error);
+              }
+            });
+          }),
         process.cwd(),
       ),
     );
