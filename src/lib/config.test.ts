@@ -8,53 +8,31 @@ import {
   SandboxConfigSchema,
   parsePipkinConfig,
   parseProjectPipkinConfig,
-  presetIssue,
 } from "./config.ts";
 
-const models = { utility: { model: "test/utility", thinking: "minimal" } };
-
 describe("Pipkin config", () => {
-  it("keeps valid settings when the utility preset is invalid", () => {
+  it("keeps valid settings alongside unsupported keys", () => {
     const snapshot = parsePipkinConfig(
       JSON.stringify({
-        models: { utility: { model: "bad", thinking: "minimal" } },
         nickname: "Mads",
         unsupported: { enabled: false },
       }),
     );
-    expect(snapshot.config.models.utility).toBeUndefined();
     expect(snapshot.config.nickname).toBe("Mads");
     expect(snapshot.config).not.toHaveProperty("unsupported");
     expect(snapshot.issues).toContainEqual(
       expect.objectContaining({ path: "unsupported" }),
     );
-    expect(presetIssue(snapshot, "utility")?.message).toContain("model");
-  });
-
-  it("reports unknown model presets and fields without substituting a preset", () => {
-    const snapshot = parsePipkinConfig(
-      JSON.stringify({
-        models: {
-          utility: { ...models.utility, extra: true },
-          extra: models.utility,
-        },
-      }),
-    );
-    expect(snapshot.config.models.utility).toBeUndefined();
-    expect(presetIssue(snapshot, "utility")?.path).toBe("models.utility.extra");
-    expect(snapshot.issues.map((issue) => issue.path)).toContain(
-      "models.extra",
-    );
   });
 
   it("normalizes nicknames and rejects empty, control, and oversized values", () => {
     const snapshot = parsePipkinConfig(
-      JSON.stringify({ models, nickname: "  Mads   Ostoja  " }),
+      JSON.stringify({ nickname: "  Mads   Ostoja  " }),
     );
     expect(snapshot.config.nickname).toBe("Mads Ostoja");
     expect(Object.isFrozen(snapshot.config)).toBe(true);
     for (const nickname of ["   ", "Mads\n", "x".repeat(41)]) {
-      const invalid = parsePipkinConfig(JSON.stringify({ models, nickname }));
+      const invalid = parsePipkinConfig(JSON.stringify({ nickname }));
       expect(invalid.config.nickname).toBeUndefined();
       expect(invalid.issues).toContainEqual(
         expect.objectContaining({ path: "nickname" }),
@@ -67,7 +45,6 @@ describe("Pipkin config", () => {
     expect(snapshot.issues[0]?.message).toContain("malformed JSON");
     expect(snapshot.issues[0]?.scope).toBe("global");
     expect(Object.isFrozen(snapshot)).toBe(true);
-    expect(Object.isFrozen(snapshot.config.models)).toBe(true);
     expect(
       parsePipkinConfig(" ".repeat(MAX_CONFIG_BYTES + 1)).issues[0]?.message,
     ).toContain("byte limit");
@@ -78,7 +55,6 @@ describe("Pipkin config", () => {
     for (const parse of [parsePipkinConfig, parseProjectPipkinConfig]) {
       const invalid = parse(
         JSON.stringify({
-          models,
           sandbox: {
             writable: ["build", 1, "x".repeat(MAX_SANDBOX_WRITABLE_LENGTH + 1)],
           },
@@ -92,7 +68,7 @@ describe("Pipkin config", () => {
         { length: MAX_SANDBOX_WRITABLE_ENTRIES + 1 },
         (_, index) => `generated-${index}`,
       );
-      const bounded = parse(JSON.stringify({ models, sandbox: { writable } }));
+      const bounded = parse(JSON.stringify({ sandbox: { writable } }));
       expect(bounded.config.sandbox?.writable).toEqual(
         writable.slice(0, MAX_SANDBOX_WRITABLE_ENTRIES),
       );

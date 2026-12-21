@@ -3,17 +3,9 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { collectPersonalityContext } from "./context.js";
-import {
-  generateSessionName,
-  type SessionNameOptions,
-} from "./session-name.js";
+import { generateSessionName } from "./session-name.js";
 
-export type SessionNamingOptions = SessionNameOptions;
-
-export function registerSessionNaming(
-  pi: ExtensionAPI,
-  { utility, utilityIssue, configPath }: SessionNamingOptions,
-): void {
+export function registerSessionNaming(pi: ExtensionAPI): void {
   const titlePromptsThisSession: string[] = [];
   let warnedThisSession = false;
   let attemptedThisSession = false;
@@ -87,7 +79,6 @@ export function registerSessionNaming(
         }
         return generateSessionName(
           ctx,
-          { utility, utilityIssue, configPath },
           {
             promptText: [...titlePromptsThisSession],
             context,

@@ -19,18 +19,9 @@ Pipkin requires Node.js 24 or later and Pi `^1.8.0`. Windows is unsupported. See
 pi install git:github.com/madeleineostoja/pipkin
 ```
 
-Configure Pipkin's session naming model in `~/.pi/agent/pipkin/config.json`:
+Automatic session naming uses the active Pi model. No separate model configuration is needed.
 
-```json
-{
-  "nickname": "Mads",
-  "models": {
-    "utility": { "model": "provider/fast-model", "thinking": "minimal" }
-  }
-}
-```
-
-Set the `utility` model preset for automatic session naming. Enable native `codemode`/`tool_search` discovery with `codemode.mode: "on"`; [Configuration and state](docs/configuration.md#native-discovery) owns the settings fragment, validation, model routing, credentials, and durable paths.
+Enable native `codemode`/`tool_search` discovery with `codemode.mode: "on"`. See [Configuration and state](docs/configuration.md#native-discovery) for the settings fragment, optional preferences, and durable paths.
 
 ## Features
 

@@ -49,8 +49,6 @@ function emptyGlobalConfig(): ConfigSnapshot {
   return {
     path: "/agent/pipkin/config.json",
     config: {
-      models: {},
-
       sandbox: { writable: [] },
     },
     issues: [],

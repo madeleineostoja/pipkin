@@ -108,13 +108,7 @@ async function loadBundle(
   const eventBus = createEventBus();
   const configPath = join(agentDir, "pipkin/config.json");
   mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(
-    configPath,
-    JSON.stringify({
-      models: { utility: { model: "openai/gpt-4o", thinking: "off" } },
-      nickname: "Pipkin",
-    }),
-  );
+  writeFileSync(configPath, JSON.stringify({ nickname: "Pipkin" }));
   if (options.mcp) {
     writeFileSync(
       join(agentDir, "mcp.json"),

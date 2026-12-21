@@ -4,18 +4,15 @@ Pipkin keeps personal preferences under Pi's agent directory and checkout-owned 
 
 ## Quick setup
 
-Create `<getAgentDir()>/pipkin/config.json`. With Pi's default agent directory, the path is `~/.pi/agent/pipkin/config.json`.
+To customize Pipkin, create `<getAgentDir()>/pipkin/config.json` (normally `~/.pi/agent/pipkin/config.json`). For example:
 
 ```json
 {
-  "nickname": "Mads",
-  "models": {
-    "utility": { "model": "provider/fast-model", "thinking": "minimal" }
-  }
+  "nickname": "Mads"
 }
 ```
 
-Set `models.utility` to enable model-based session naming. `nickname` and `sandbox` are optional. Pipkin rejects unknown top-level keys.
+Both `nickname` and `sandbox` are optional. Pipkin rejects unknown top-level keys. Pi owns provider credentials and `settings.json`; keep API keys out of Pipkin configuration.
 
 Configuration is snapshotted at each consuming feature's documented lifecycle boundary. Run Pi's `/reload` after changing it.
 
@@ -64,10 +61,10 @@ Live Figma use is **blocked/unverified** until the operator, with explicit autho
 
 Sandbox reads `sandbox.writable` from both configuration scopes:
 
-| Scope   | Path                                                                                                         | Allowed fields                      |
-| ------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| Global  | `<getAgentDir()>/pipkin/config.json` (normally `~/.pi/agent/pipkin/config.json`)                             | `nickname`, `models`, and `sandbox` |
-| Project | `<canonical-workspace>/<CONFIG_DIR_NAME>/pipkin/config.json` (currently `<checkout>/.pi/pipkin/config.json`) | `sandbox`                           |
+| Scope   | Path                                                                                                         | Allowed fields           |
+| ------- | ------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| Global  | `<getAgentDir()>/pipkin/config.json` (normally `~/.pi/agent/pipkin/config.json`)                             | `nickname` and `sandbox` |
+| Project | `<canonical-workspace>/<CONFIG_DIR_NAME>/pipkin/config.json` (currently `<checkout>/.pi/pipkin/config.json`) | `sandbox`                |
 
 Project configuration is anchored to the resolved workspace: the canonical Git worktree root even when Pi starts in a subdirectory, or the canonical current directory outside Git. Pipkin does not search other ancestors. Put personal persistent roots in the global file, not in a project file or `.pi/settings.json`.
 
@@ -90,12 +87,6 @@ An entry is an exact path or has one complete `*` segment before a non-empty lit
 Files are limited to 64 KiB; each scope permits 64 entries of at most 1,024 characters, and both scopes resolve at most 256 concrete roots. Present malformed files, wrong-scope fields, invalid entries, and failed validation produce bounded, scope-labeled `/sandbox` diagnostics while valid sibling fields and entries still apply. Missing project files are silent. Configuration is snapshotted at session construction: run Pi's `/reload` after a change; Pipkin does not watch files mid-session.
 
 Configured project roots must be ignored and untracked. They cannot overlap Git administration or global Pi/Pipkin configuration. Global roots cannot overlap the workspace, global configuration, Git administration, home/root, temporary roots, direct `PATH` directories, effective XDG configuration, or macOS preferences; a deliberately selected narrow child such as `~/Library/pnpm/store` is allowed when safe. `/sandbox` reports the configured-root count and bounded configuration problems without listing every path.
-
-## Model preset
-
-The `utility` preset selects the model for automatic session naming. It requires a non-empty `provider/model` reference and a Pi-supported thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. If it is missing or invalid, Personality uses a local title rather than choosing another model.
-
-Pi owns provider credentials and `settings.json`; keep API keys out of Pipkin configuration.
 
 ## Nickname
 

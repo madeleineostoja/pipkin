@@ -1,19 +1,11 @@
-import type { UserMessage } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, type UserMessage } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   collectPersonalityContext,
   type PersonalityContext,
 } from "./context.js";
 import { completeText } from "#lib/complete";
-import type { ModelPreset } from "#lib/config";
-import { parseModelRef } from "#lib/model-ref";
 import { buildTitlePrompt, sanitizeTitle } from "./utils.js";
-
-export type SessionNameOptions = {
-  utility: ModelPreset | undefined;
-  utilityIssue: string | undefined;
-  configPath: string;
-};
 
 type NamingInput = {
   promptText: string | readonly string[];
@@ -29,7 +21,6 @@ export type SessionNameResult =
 
 export async function generateSessionName(
   ctx: ExtensionContext,
-  { utility, utilityIssue, configPath }: SessionNameOptions,
   input: NamingInput,
   signal: AbortSignal,
 ): Promise<SessionNameResult> {
@@ -38,28 +29,11 @@ export async function generateSessionName(
     return { outcome: "aborted" };
   }
   try {
-    if (!utility) {
-      if (fallback) {
-        return { outcome: "success", title: fallback };
-      }
-      return {
-        outcome: "preflight-failure",
-        message: `Pipkin config ${configPath}: utility preset ${utilityIssue ?? "is unavailable"}.`,
-      };
-    }
-    const parsed = parseModelRef(utility.model);
-    if (!parsed) {
-      return {
-        outcome: "preflight-failure",
-        message: `Pipkin config ${configPath}: utility preset is invalid.`,
-      };
-    }
-    const model = ctx.modelRegistry.find(parsed.provider, parsed.id);
+    const model = ctx.model;
     if (!model) {
-      return {
-        outcome: "preflight-failure",
-        message: `Model not found: ${utility.model}`,
-      };
+      return fallback
+        ? { outcome: "success", title: fallback }
+        : { outcome: "preflight-failure", message: "No active session model." };
     }
 
     const context =
@@ -79,10 +53,15 @@ export async function generateSessionName(
       content: [{ type: "text", text: userText }],
       timestamp: Date.now(),
     };
+    const thinking = clampThinkingLevel(model, "off");
     const result = await completeText(
       model,
       { systemPrompt, messages: [userMessage] },
-      { maxTokens: 1024, signal },
+      {
+        maxTokens: 1024,
+        reasoning: thinking === "off" ? undefined : thinking,
+        signal,
+      },
       ctx.modelRegistry,
     );
 

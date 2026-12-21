@@ -88,7 +88,7 @@ State belongs to the narrowest durable owner:
 - UI, process activity, and Babysit watches belong to the session;
 - Papercuts belongs to the canonical primary worktree;
 - repository policy belongs under Pi's project configuration directory in `pipkin/` (currently `.pi/pipkin/`);
-- personal model routing, native Pi credentials, and logs belong under Pi's agent directory.
+- personal preferences, native Pi credentials, and logs belong under Pi's agent directory.
 
 See [Configuration and state](configuration.md) for concrete paths.
 

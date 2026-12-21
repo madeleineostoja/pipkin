@@ -1,24 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { isModelRef } from "./model-ref.js";
 import { pipkinProjectDirectory } from "./project-path.js";
 
-export const THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
 export const MAX_CONFIG_BYTES = 64 * 1024;
 export const MAX_SANDBOX_WRITABLE_ENTRIES = 64;
 export const MAX_SANDBOX_WRITABLE_LENGTH = 1024;
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-type ModelPresetName = "utility";
-export type ModelPreset = Readonly<{ model: string; thinking: ThinkingLevel }>;
 export type ConfigScope = "global" | "project";
 export type ConfigIssue = Readonly<{
   path: string;
@@ -27,7 +14,6 @@ export type ConfigIssue = Readonly<{
 }>;
 export type SandboxConfig = Readonly<{ writable: readonly string[] }>;
 export type PipkinConfig = Readonly<{
-  models: Readonly<Partial<Record<ModelPresetName, ModelPreset>>>;
   sandbox?: SandboxConfig;
   nickname?: string;
 }>;
@@ -53,8 +39,6 @@ export const SandboxConfigSchema = z
 type FileReader = (path: string, encoding: "utf8") => string;
 type Issue = (field: string, message: string) => void;
 
-const MODEL_PRESETS = ["utility"] as const;
-const thinkingLevels = new Set<string>(THINKING_LEVELS);
 const MAX_ISSUES = 32;
 
 export function getConfigPath(agentDir: string): string {
@@ -98,17 +82,6 @@ export function parseProjectPipkinConfig(
   return scopeSnapshot(
     parseJson(raw, path, "project", parseProjectValue),
     "project",
-  );
-}
-
-export function presetIssue(
-  snapshot: ConfigSnapshot,
-  name: ModelPresetName,
-): ConfigIssue | undefined {
-  return snapshot.issues.find(
-    (issue) =>
-      issue.path === `models.${name}` ||
-      issue.path.startsWith(`models.${name}.`),
   );
 }
 
@@ -200,26 +173,6 @@ function parsePipkinValue(
   initialIssues: ConfigIssue[],
 ): ConfigSnapshot {
   const { issue, root, issues } = parser(value, initialIssues);
-  const modelsValue = root?.models;
-  const modelsInput = isRecord(modelsValue) ? modelsValue : undefined;
-  if (!modelsInput) {
-    issue("models", "must be an object with a utility preset");
-  }
-  const models: Partial<Record<ModelPresetName, ModelPreset>> = {};
-  for (const name of MODEL_PRESETS) {
-    const model = parseModelPreset(modelsInput?.[name], name, issue);
-    if (model) {
-      models[name] = model;
-    }
-  }
-  if (modelsInput) {
-    for (const key of Object.keys(modelsInput)) {
-      if (!MODEL_PRESETS.includes(key as ModelPresetName)) {
-        issue(`models.${key}`, "is not a supported preset");
-      }
-    }
-  }
-
   let nickname: string | undefined;
   if (root?.nickname !== undefined) {
     nickname = parseNickname(root.nickname, issue);
@@ -228,7 +181,7 @@ function parsePipkinValue(
   const sandbox = parseSandbox(root?.sandbox, issue);
   if (root) {
     for (const key of Object.keys(root)) {
-      if (!["models", "nickname", "sandbox"].includes(key)) {
+      if (!["nickname", "sandbox"].includes(key)) {
         issue(key, "is not supported");
       }
     }
@@ -236,7 +189,6 @@ function parsePipkinValue(
   return freeze({
     path,
     config: {
-      models,
       sandbox,
       ...(nickname ? { nickname } : {}),
     },
@@ -339,39 +291,6 @@ function parseNickname(value: unknown, issue: Issue): string | undefined {
     return undefined;
   }
   return nickname;
-}
-
-function parseModelPreset(
-  value: unknown,
-  name: ModelPresetName,
-  issue: Issue,
-): ModelPreset | undefined {
-  if (!isRecord(value)) {
-    issue(`models.${name}`, "must be an object with model and thinking");
-    return undefined;
-  }
-  let valid = true;
-  for (const key of Object.keys(value)) {
-    if (key !== "model" && key !== "thinking") {
-      issue(`models.${name}.${key}`, "is not supported");
-      valid = false;
-    }
-  }
-  const { model, thinking } = value;
-  if (typeof model !== "string" || !isModelRef(model)) {
-    issue(
-      `models.${name}`,
-      "model must be a non-empty provider/model reference",
-    );
-    valid = false;
-  }
-  if (typeof thinking !== "string" || !thinkingLevels.has(thinking)) {
-    issue(`models.${name}`, "thinking must be a supported Pi thinking level");
-    valid = false;
-  }
-  return valid
-    ? { model: (model as string).trim(), thinking: thinking as ThinkingLevel }
-    : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

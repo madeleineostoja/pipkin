@@ -66,11 +66,9 @@ UI only selects renderers through Pi's `registerToolRenderer()` hook. It does no
 
 ## Session naming
 
-Personality gives an unnamed session a short title from up to three early non-empty prompts. It uses the `utility` model preset asynchronously, so naming never delays the main agent turn, and writes Pi's canonical session name for `/resume`, terminal titles, and window titles. Bounded branch, changed-area, recent-commit, and recent-session context can disambiguate the request, but the request remains the title's subject. Evidence from recent sessions may support a compact continuity touch such as `Continue …` or `— again`; incidental Git activity does not.
+Personality gives an unnamed session a short title from up to three early non-empty prompts. It asks the active session model for a title in the background, using the lowest supported thinking level. It writes Pi's canonical session name for `/resume`, terminal titles, and window titles. Bounded branch, changed-area, recent-commit, and recent-session context can disambiguate the request, but the request remains the title's subject. Evidence from recent sessions may support a compact continuity touch such as `Continue …` or `— again`; incidental Git activity does not.
 
-Personality never replaces a manually assigned or existing ordinary-session name. If the utility model cannot run, it derives a local fallback from the initial prompt. Titles use the first non-empty generated line, remove labels and surrounding quotes, and collapse whitespace. Personality asks for concise, complete natural phrases but preserves the canonical generated title rather than imposing a storage-length limit; width-constrained Pi surfaces remain responsible for display fitting. When an automatic title is applied in the TUI, Personality quietly announces it with a small mascot notification.
-
-See [Configuration](../configuration.md#model-preset) for model routing.
+Personality never replaces a manually assigned or existing ordinary-session name. If no model is active or the response contains no usable title, Personality derives a local title from the initial prompt. After a provider error, it can retry on the next prompt. Titles use the first non-empty generated line, remove labels and surrounding quotes, and collapse whitespace. Personality asks for concise, complete natural phrases but preserves the canonical generated title rather than imposing a storage-length limit; width-constrained Pi surfaces remain responsible for display fitting. When an automatic title is applied in the TUI, Personality quietly announces it with a small mascot notification.
 
 ## Fresh-session welcome
 

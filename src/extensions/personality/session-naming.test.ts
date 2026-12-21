@@ -1,15 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { getConfigPath, loadPipkinConfig, presetIssue } from "#lib/config";
 import { registerSessionNaming } from "./session-naming.js";
 
-const getAgentDirMock = vi.hoisted(() => vi.fn());
 const completeTextMock = vi.hoisted(() => vi.fn());
 
 vi.mock("#lib/complete", async () => {
@@ -18,16 +13,6 @@ vi.mock("#lib/complete", async () => {
   return {
     ...actual,
     completeText: completeTextMock,
-  };
-});
-
-vi.mock("@earendil-works/pi-coding-agent", async () => {
-  const actual = await vi.importActual<
-    typeof import("@earendil-works/pi-coding-agent")
-  >("@earendil-works/pi-coding-agent");
-  return {
-    ...actual,
-    getAgentDir: getAgentDirMock,
   };
 });
 
@@ -42,7 +27,6 @@ function makeFakePi() {
     sessionName = name;
   });
 
-  const eventListeners = new Map<string, ((event: unknown) => void)[]>();
   const pi = {
     on: (
       event: string,
@@ -50,38 +34,12 @@ function makeFakePi() {
     ) => {
       handlers.set(event, [...(handlers.get(event) || []), handler]);
     },
-    events: {
-      emit: (channel: string, event: unknown) => {
-        for (const listener of eventListeners.get(channel) ?? []) {
-          listener(event);
-        }
-      },
-      on: (channel: string, listener: (event: unknown) => void) => {
-        eventListeners.set(channel, [
-          ...(eventListeners.get(channel) ?? []),
-          listener,
-        ]);
-        return () =>
-          eventListeners.set(
-            channel,
-            (eventListeners.get(channel) ?? []).filter(
-              (entry) => entry !== listener,
-            ),
-          );
-      },
-    },
     getSessionName,
     setSessionName,
   } as unknown as ExtensionAPI;
 
-  const agentDir = getAgentDirMock();
-  const config = loadPipkinConfig(agentDir);
-  registerSessionNaming(pi, {
-    utility: config.config.models.utility,
-    utilityIssue: presetIssue(config, "utility")?.message,
-    configPath: getConfigPath(agentDir),
-  });
-  return { handlers, getSessionName, setSessionName, events: pi.events };
+  registerSessionNaming(pi);
+  return { handlers, getSessionName, setSessionName };
 }
 
 function makeExtensionCtx(options?: {
@@ -89,10 +47,13 @@ function makeExtensionCtx(options?: {
   mode?: ExtensionContext["mode"];
 }) {
   const notifications: { message: string; type?: "info" | "warning" }[] = [];
-  const model = options?.model ?? {
-    provider: "openrouter",
-    id: "openai/gpt-oss-20b",
-  };
+  const model =
+    options && "model" in options
+      ? options.model
+      : {
+          provider: "openrouter",
+          id: "openai/gpt-oss-20b",
+        };
   const ctx = {
     mode: options?.mode ?? "tui",
     ui: {
@@ -100,14 +61,8 @@ function makeExtensionCtx(options?: {
         notifications.push({ message, type });
       },
     },
-    modelRegistry: {
-      find: vi.fn(() => model),
-      getApiKeyAndHeaders: vi.fn(async () => ({
-        ok: true,
-        apiKey: "test-key",
-        headers: {},
-      })),
-    },
+    model,
+    modelRegistry: {},
     signal: new AbortController().signal,
   } as unknown as ExtensionContext;
 
@@ -139,30 +94,7 @@ async function flushPromises() {
 }
 
 describe("automatic session naming", () => {
-  let tmpDir: string;
-
-  beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), "pipkin-personality-"));
-    getAgentDirMock.mockReturnValue(tmpDir);
-    mkdirSync(join(tmpDir, "pipkin"), { recursive: true });
-    writeFileSync(
-      join(tmpDir, "pipkin", "config.json"),
-      JSON.stringify({
-        models: {
-          utility: {
-            model: "openrouter/openai/gpt-oss-20b",
-            thinking: "minimal",
-          },
-          low: { model: "openrouter/low", thinking: "low" },
-
-          high: { model: "openrouter/high", thinking: "high" },
-        },
-      }),
-    );
-  });
-
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
     vi.clearAllMocks();
   });
 
@@ -255,6 +187,7 @@ describe("automatic session naming", () => {
         id: "deepseek-v4-flash",
         api: "openai-completions",
         reasoning: true,
+        thinkingLevelMap: { off: null },
       },
     });
     const beforeAgentStart = getBeforeAgentStartHandler(handlers);
@@ -268,7 +201,9 @@ describe("automatic session naming", () => {
     await flushPromises();
 
     expect(completeTextMock).toHaveBeenCalledTimes(1);
+    expect(completeTextMock.mock.calls[0][0]).toBe(ctx.model);
     expect(completeTextMock.mock.calls[0][2]).toMatchObject({
+      reasoning: "minimal",
       maxTokens: 1024,
     });
   });
@@ -299,12 +234,9 @@ describe("automatic session naming", () => {
     });
   });
 
-  it("falls back to a local title when no model is configured", async () => {
-    rmSync(tmpDir, { recursive: true, force: true });
-    tmpDir = mkdtempSync(join(tmpdir(), "pipkin-personality-"));
-    getAgentDirMock.mockReturnValue(tmpDir);
+  it("falls back to a local title without a session model", async () => {
     const { handlers, setSessionName } = makeFakePi();
-    const { ctx, notifications } = makeExtensionCtx();
+    const { ctx, notifications } = makeExtensionCtx({ model: undefined });
     const beforeAgentStart = getBeforeAgentStartHandler(handlers);
 
     await beforeAgentStart(
