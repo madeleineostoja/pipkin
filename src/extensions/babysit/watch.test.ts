@@ -56,12 +56,9 @@ function fixture(listen?: Listen) {
           state.light++;
         }
         await state.beforeRead?.();
-        return ok(JSON.stringify(response));
-      }
-      if (args.some((arg) => arg.includes("/rules/branches/"))) {
         return state.rulesError
           ? { code: 1, stdout: "", stderr: state.rulesError }
-          : ok("[[]]");
+          : ok(JSON.stringify(response));
       }
       if (args.some((arg) => arg.endsWith("/actions/runs"))) {
         return ok('[{"workflow_runs":[]}]');
@@ -412,11 +409,9 @@ it("uses reported query cost to slow observation on a shared quota", async () =>
   expect(f.state.light).toBe(1);
 });
 
-it("uses fallback CI through merge validation on a Free private repository", async () => {
+it("uses fallback CI through merge validation with no branch protections", async () => {
   const f = fixture();
   f.check.isRequired = false;
-  f.state.rulesError =
-    "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n";
   await f.start();
   await vi.advanceTimersByTimeAsync(61_000);
   const id = f.watch.inspect(0).watch;
@@ -424,7 +419,7 @@ it("uses fallback CI through merge validation on a Free private repository", asy
   await expect(f.watch.validate(HEAD, signal)).resolves.toMatchObject({
     head: HEAD,
   });
-  f.state.rulesError = "gh: Resource not accessible by integration (HTTP 403)";
+  f.state.rulesError = "gh: Resource not accessible by integration";
   await expect(f.watch.validate(HEAD, signal)).rejects.toThrow(
     "Resource not accessible",
   );

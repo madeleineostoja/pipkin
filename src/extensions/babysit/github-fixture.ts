@@ -54,7 +54,14 @@ export const githubReply = () => ({
         isMergeQueueEnabled: false,
         autoMergeRequest: null as null | { enabledAt: string },
         reviewDecision: null as string | null,
-        baseRef: { branchProtectionRule: null },
+        baseRef: {
+          refUpdateRule: null as {
+            requiredStatusCheckContexts: string[] | null;
+            requiredApprovingReviewCount: number | null;
+            requiresCodeOwnerReviews: boolean;
+          } | null,
+          rules: { nodes: [] as unknown[], pageInfo: { ...page } },
+        },
         commits: {
           nodes: [
             {

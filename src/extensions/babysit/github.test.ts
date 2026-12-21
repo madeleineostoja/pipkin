@@ -16,15 +16,11 @@ const signal = new AbortController().signal;
 
 function fixture() {
   const response = githubReply();
-  const rules: unknown[] = [];
   const workflows: unknown[] = [];
   const raw = response.data.repository.pullRequest;
   const call = vi.fn(async (_file: string, args: string[]) => {
     if (args.includes("graphql")) {
       return JSON.stringify(response);
-    }
-    if (args.some((arg) => arg.includes("/rules/branches/"))) {
-      return JSON.stringify([rules]);
     }
     if (args.some((arg) => arg.endsWith("/actions/runs"))) {
       return JSON.stringify([{ workflow_runs: [] }]);
@@ -39,7 +35,7 @@ function fixture() {
     response,
     raw,
     call,
-    rules,
+    rules: raw.baseRef.rules.nodes,
     workflows,
     client,
     snapshot: async () => (await client.snapshot(target, signal)).pr,
@@ -102,21 +98,97 @@ it("distinguishes required checks from optional failures and honors both require
   });
   expect(readiness(await f.snapshot(), true)).toContain("failing");
   f.rules.push({
-    type: "required_status_checks",
-    parameters: { required_status_checks: [{ context: "linux-tests" }] },
+    type: "REQUIRED_STATUS_CHECKS",
+    parameters: { requiredStatusChecks: [{ context: "linux-tests" }] },
   });
   expect(readiness(await f.snapshot(), true)).toBeUndefined();
   f.raw.reviewRequests.nodes.push({ requestedReviewer: { login: "alice" } });
   expect(readiness(await f.snapshot(), true)).toContain("requested review");
   f.rules.push({
-    type: "pull_request",
-    parameters: { required_approving_review_count: 1 },
+    type: "PULL_REQUEST",
+    parameters: {
+      requiredApprovingReviewCount: 0,
+      requireCodeOwnerReview: false,
+      requireLastPushApproval: true,
+    },
   });
   expect(readiness(await f.snapshot(), true)).toContain("required approval");
   f.raw.reviewDecision = "APPROVED";
   expect(readiness(await f.snapshot(), true)).toBeUndefined();
   checks.shift();
   expect(checkGates(await f.snapshot()).missing).toEqual(["linux-tests"]);
+});
+
+it("combines non-admin classic protections with required checks from later ruleset pages", async () => {
+  const f = fixture();
+  f.raw.baseRef.refUpdateRule = {
+    requiredStatusCheckContexts: ["linux-tests", "classic-check"],
+    requiredApprovingReviewCount: 1,
+    requiresCodeOwnerReviews: false,
+  };
+  f.rules.push({ type: "DELETION", parameters: null });
+  f.raw.baseRef.rules.pageInfo = { hasNextPage: true, endCursor: "more-rules" };
+  f.call.mockResolvedValueOnce(JSON.stringify(f.response));
+  f.raw.baseRef.rules = {
+    pageInfo: page,
+    nodes: [
+      {
+        type: "REQUIRED_STATUS_CHECKS",
+        parameters: {
+          requiredStatusChecks: [
+            { context: "linux-tests" },
+            { context: "ruleset-check" },
+          ],
+        },
+      },
+    ],
+  };
+  const pr = await f.snapshot();
+  expect(f.call.mock.lastCall?.[1]).toContain("rulesAfter=more-rules");
+  expect(checkGates(pr).missing).toEqual(["classic-check", "ruleset-check"]);
+  expect(pr.requiredChecks).toEqual([
+    "classic-check",
+    "linux-tests",
+    "ruleset-check",
+  ]);
+  expect(pr.approvalRequired).toBe(true);
+});
+
+it.each(["classic protection", "ruleset"])(
+  "uses the PR's review decision for conditional code-owner reviews (%s)",
+  async (source) => {
+    const f = fixture();
+    if (source === "classic protection") {
+      f.raw.baseRef.refUpdateRule = {
+        requiredStatusCheckContexts: ["linux-tests"],
+        requiredApprovingReviewCount: 0,
+        requiresCodeOwnerReviews: true,
+      };
+    } else {
+      f.rules.push({
+        type: "PULL_REQUEST",
+        parameters: {
+          requiredApprovingReviewCount: 0,
+          requireCodeOwnerReview: true,
+          requireLastPushApproval: false,
+        },
+      });
+    }
+    expect(readiness(await f.snapshot(), true)).toBeUndefined();
+    f.raw.mergeStateStatus = "BLOCKED";
+    f.raw.reviewDecision = "REVIEW_REQUIRED";
+    expect(readiness(await f.snapshot(), true)).toContain("required approval");
+  },
+);
+
+it("refuses readiness evidence when GitHub withholds the rules connection", async () => {
+  const f = fixture();
+  f.call.mockResolvedValueOnce(
+    JSON.stringify(f.response, (key, value) =>
+      key === "rules" ? null : value,
+    ),
+  );
+  await expect(f.snapshot()).rejects.toThrow("did not return rules");
 });
 
 it("does not call missing evidence green, or treat unrelated statuses as Actions registration", async () => {

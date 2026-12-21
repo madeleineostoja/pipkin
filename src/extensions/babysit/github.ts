@@ -155,6 +155,14 @@ const check = z.discriminatedUnion("__typename", [
     isRequired: z.boolean(),
   }),
 ]);
+const rule = z.object({ type: z.string(), parameters: z.unknown() });
+const requiredStatusChecks = z.object({
+  requiredStatusChecks: z.array(z.object({ context: z.string() })),
+});
+const pullRequestRequirements = z.object({
+  requiredApprovingReviewCount: z.number(),
+  requireLastPushApproval: z.boolean(),
+});
 const pull = z.object({
   id: z.string(),
   title: z.string(),
@@ -175,13 +183,13 @@ const pull = z.object({
     .nullable(),
   baseRef: z
     .object({
-      branchProtectionRule: z
+      refUpdateRule: z
         .object({
-          requiresStatusChecks: z.boolean(),
           requiredStatusCheckContexts: z.array(z.string()).nullable(),
-          requiresApprovingReviews: z.boolean(),
+          requiredApprovingReviewCount: z.number().nullable(),
         })
         .nullable(),
+      rules: z.object({ nodes: z.array(rule), pageInfo: page }).nullish(),
     })
     .nullable(),
   commits: z.object({
@@ -217,20 +225,8 @@ const rate = z.object({
   remaining: z.number(),
   resetAt: z.string(),
 });
-const rule = z.object({
-  type: z.string(),
-  parameters: z
-    .object({
-      required_status_checks: z
-        .array(z.object({ context: z.string() }))
-        .optional(),
-      required_approving_review_count: z.number().optional(),
-      require_code_owner_review: z.boolean().optional(),
-      require_last_push_approval: z.boolean().optional(),
-    })
-    .optional(),
-});
 const connections = [
+  "rules",
   "contexts",
   "comments",
   "reviews",
@@ -247,7 +243,16 @@ const query = `query($owner: String!, $repo: String!, $number: Int!, $detail: Bo
   pullRequest(number:$number) {
    id title state isDraft mergeable mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest { enabledAt }
    headRefOid baseRefOid headRefName baseRefName headRepository { nameWithOwner } reviewDecision
-   baseRef { branchProtectionRule { requiresStatusChecks requiredStatusCheckContexts requiresApprovingReviews } }
+   baseRef {
+    refUpdateRule { requiredStatusCheckContexts requiredApprovingReviewCount }
+    rules(first:100,after:$rulesAfter) @include(if:$rules) {
+     pageInfo { hasNextPage endCursor }
+     nodes { type parameters {
+      ... on RequiredStatusChecksParameters { requiredStatusChecks { context } }
+      ... on PullRequestParameters { requiredApprovingReviewCount requireLastPushApproval }
+     } }
+    }
+   }
    commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100,after:$contextsAfter) @include(if:$contexts) {
     pageInfo { hasNextPage endCursor } nodes { __typename
      ... on CheckRun { id name detailsUrl status conclusion isRequired(pullRequestNumber:$number) checkSuite { app { slug } } }
@@ -400,6 +405,8 @@ export class GitHub {
     const checks = new Map<string, Check>();
     const discussions = new Map<string, Discussion>();
     const reviewers = new Set<string>();
+    const requiredChecks = new Set<string>();
+    let rulesetApprovalRequired = false;
     let initial:
       | { repo: z.infer<typeof repository>; pr: z.infer<typeof pull> }
       | undefined;
@@ -447,6 +454,7 @@ export class GitHub {
         pr.id !== initial.pr.id ||
         pr.headRefOid !== initial.pr.headRefOid ||
         pr.baseRefOid !== initial.pr.baseRefOid ||
+        pr.baseRefName !== initial.pr.baseRefName ||
         pr.state !== initial.pr.state
       ) {
         throw new Error("The PR changed while fetching its status; retrying.");
@@ -460,7 +468,17 @@ export class GitHub {
           "GitHub has not returned check status for the current PR head yet.",
         );
       }
-      const pages = { ...pr, contexts: commit.statusCheckRollup?.contexts };
+      const rules = pr.baseRef?.rules;
+      // An empty connection is valid (including on Free private repos); an
+      // unavailable connection does not establish that no rules apply.
+      if (next.has("rules") && !rules) {
+        throw new Error("GitHub did not return rules for the PR base branch.");
+      }
+      const pages = {
+        ...pr,
+        rules,
+        contexts: commit.statusCheckRollup?.contexts,
+      };
       for (const name of next.keys()) {
         const info = pages[name]?.pageInfo;
         const after = info && cursor(info, next.get(name));
@@ -468,6 +486,20 @@ export class GitHub {
           next.set(name, after);
         } else {
           next.delete(name);
+        }
+      }
+      for (const { type, parameters } of rules?.nodes ?? []) {
+        if (type === "REQUIRED_STATUS_CHECKS") {
+          for (const { context } of requiredStatusChecks.parse(parameters)
+            .requiredStatusChecks) {
+            requiredChecks.add(context);
+          }
+        } else if (type === "PULL_REQUEST") {
+          const requirements = pullRequestRequirements.parse(parameters);
+          rulesetApprovalRequired ||= Boolean(
+            requirements.requiredApprovingReviewCount ||
+            requirements.requireLastPushApproval,
+          );
         }
       }
       for (const row of pages.contexts?.nodes ?? []) {
@@ -576,7 +608,10 @@ export class GitHub {
       throw new Error("No GitHub snapshot received.");
     }
     const { pr, repo } = initial;
-    const classic = pr.baseRef?.branchProtectionRule;
+    const classic = pr.baseRef?.refUpdateRule;
+    for (const name of classic?.requiredStatusCheckContexts ?? []) {
+      requiredChecks.add(name);
+    }
     const snapshot: Snapshot = {
       target: parseTarget(
         `https://github.com/${repo.nameWithOwner}/pull/${target.number}`,
@@ -599,14 +634,15 @@ export class GitHub {
           ? "required"
           : "none",
       review: pr.reviewDecision,
+      // GitHub's PR-level decision accounts for whether code-owner review
+      // applies to the changed files.
       approvalRequired: Boolean(
-        classic?.requiresApprovingReviews ||
+        rulesetApprovalRequired ||
+        classic?.requiredApprovingReviewCount ||
         pr.reviewDecision === "REVIEW_REQUIRED",
       ),
       reviewers: [...reviewers].sort(),
-      requiredChecks: classic?.requiresStatusChecks
-        ? [...new Set(classic.requiredStatusCheckContexts ?? [])].sort()
-        : [],
+      requiredChecks: [...requiredChecks].sort(),
       workflows: "none",
       checks: [...checks.values()].sort((a, b) => a.id.localeCompare(b.id)),
       discussions: [...discussions.values()].sort((a, b) =>
@@ -633,46 +669,11 @@ export class GitHub {
       signal,
       true,
     );
-    if (pr.state !== "OPEN") {
-      return { pr, signature };
-    }
-    const pages = await this.api(
-      [
-        `repos/${pr.target.owner}/${pr.target.repo}/rules/branches/${encodeURIComponent(pr.baseBranch)}`,
-        "--paginate",
-        "--slurp",
-      ],
-      signal,
-    ).catch((error: unknown) => {
-      // Free private repositories cannot use rulesets. Other 403s may hide enforced rules.
-      if (
-        error instanceof CommandError &&
-        error.retryAt === undefined &&
-        /^gh: Upgrade to GitHub (?:Pro|Team) or make this repository public to enable this feature\. \(HTTP 403\)$/.test(
-          error.message,
-        )
-      ) {
-        return [];
-      }
-      throw error;
-    });
-    const rules = z.array(z.array(rule)).parse(pages).flat();
-    const checks = new Set(pr.requiredChecks);
-    for (const { type, parameters: p } of rules) {
-      if (type === "required_status_checks") {
-        for (const item of p?.required_status_checks ?? []) {
-          checks.add(item.context);
-        }
-      } else if (type === "pull_request") {
-        pr.approvalRequired ||= Boolean(
-          p?.required_approving_review_count ||
-          p?.require_code_owner_review ||
-          p?.require_last_push_approval,
-        );
-      }
-    }
-    pr.requiredChecks = [...checks].sort();
-    if (!checks.size && !pr.checks.some((check) => check.required)) {
+    if (
+      pr.state === "OPEN" &&
+      !pr.requiredChecks.length &&
+      !pr.checks.some((check) => check.required)
+    ) {
       Object.assign(pr, await this.workflowEvidence(pr, signal));
     }
     return { pr, signature };
