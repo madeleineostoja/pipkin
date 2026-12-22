@@ -58,9 +58,12 @@ type ViewState = {
   snapshot?: { lines: readonly string[]; captures: Capture[] };
 };
 type ChildLines = {
-  lines: readonly string[];
-  children: Component[];
-  parts: readonly (readonly string[])[];
+  height: number;
+  children: readonly Component[];
+  entries: (
+    | { kind: "lines"; lines: readonly string[] }
+    | { kind: "nested"; childLines: ChildLines }
+  )[];
 };
 type LayoutBox = {
   children: LayoutBox[];
@@ -261,18 +264,14 @@ function selectedRows(
     return;
   }
   const rows: SelectedRow[] = [];
-  function collect(
-    view: Component,
-    lines: readonly string[],
-    origin: number,
-  ): boolean {
+  function collect(view: Component, height: number, origin: number): boolean {
     const start = Math.max(0, bounds!.start.row - origin);
-    const end = Math.min(lines.length - 1, bounds!.end.row - origin);
+    const end = Math.min(height - 1, bounds!.end.row - origin);
     if (start > end) {
       return true;
     }
     const snapshot = views.get(view)?.snapshot;
-    if (snapshot?.lines.length === lines.length) {
+    if (snapshot?.lines.length === height) {
       let y = 0;
       for (const capture of snapshot.captures) {
         const first = Math.max(start, y);
@@ -324,18 +323,20 @@ function selectedRows(
       .childLines;
     if (
       !childLines ||
-      childLines.lines.length !== lines.length ||
-      childLines.children.length !== childLines.parts.length
+      childLines.height !== height ||
+      childLines.children.length !== childLines.entries.length
     ) {
       return false;
     }
     let offset = origin;
-    for (let i = 0; i < childLines.parts.length; i++) {
-      const part = childLines.parts[i]!;
-      if (!collect(childLines.children[i]!, part, offset)) {
+    for (let i = 0; i < childLines.entries.length; i++) {
+      const part = childLines.entries[i]!;
+      const rows =
+        part.kind === "nested" ? part.childLines.height : part.lines.length;
+      if (!collect(childLines.children[i]!, rows, offset)) {
         return false;
       }
-      offset += part.length;
+      offset += rows;
       if (offset > bounds!.end.row) {
         break;
       }
@@ -345,7 +346,7 @@ function selectedRows(
   const document = (scroll as unknown as { child: Component }).child;
   if (
     document &&
-    collect(document, source, 0) &&
+    collect(document, source.length, 0) &&
     rows.length === bounds.end.row - bounds.start.row + 1
   ) {
     return rows;
