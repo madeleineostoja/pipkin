@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@playwright/browser-chromium": "^1.62.0",
+    "@yarflam/potion-base-8m": "1.0.4",
     "defuddle": "^0.19.2",
     "eventsource-parser": "^3.1.1",
     "execa": "^10.0.1",

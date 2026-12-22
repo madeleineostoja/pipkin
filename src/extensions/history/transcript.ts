@@ -102,11 +102,14 @@ export type EvidenceEntry = {
   role: Role;
   timestamp: string;
   text: string;
+  dialogue: string;
+  calls: boolean;
+  startsExchange: boolean;
   truncated: boolean;
   outputReferences: string[];
 };
 
-function textBlocks(content: unknown): string {
+function textBlocks(content: unknown, hidden?: Set<string>): string {
   if (typeof content === "string") {
     return content;
   }
@@ -118,7 +121,12 @@ function textBlocks(content: unknown): string {
       if (block?.type === "text" && typeof block.text === "string") {
         return block.text;
       }
-      if (block?.type === "toolCall" && typeof block.name === "string") {
+      if (
+        hidden &&
+        block?.type === "toolCall" &&
+        !(block.name === "codemode" && hidden.has(block.id)) &&
+        typeof block.name === "string"
+      ) {
         return block.name === "history_search" || block.name === "history_read"
           ? ""
           : `Tool call: ${block.name} ${JSON.stringify(block.arguments ?? {})}`;
@@ -147,6 +155,30 @@ export function branchEvidence(path: SessionEntry[]): EvidenceEntry[] {
       edits.set(entry.targetId, entry.replacement);
     }
   }
+  const hidden = new Set<string>();
+  for (const entry of path) {
+    if (
+      entry.type !== "message" ||
+      entry.message?.role !== "toolResult" ||
+      entry.message.toolName !== "codemode" ||
+      entry.message.usage ||
+      entry.message.nestedCalls?.complete === false
+    ) {
+      continue;
+    }
+    const calls = (entry.message.details as { calls?: unknown } | undefined)
+      ?.calls;
+    if (
+      Array.isArray(calls) &&
+      calls.length &&
+      calls.every(
+        (c) => c?.name === "history_search" || c?.name === "history_read",
+      )
+    ) {
+      hidden.add(entry.message.toolCallId);
+    }
+  }
+  let pendingUser = false;
   return path.flatMap((entry) => {
     if (
       entry.type !== "message" ||
@@ -170,31 +202,56 @@ export function branchEvidence(path: SessionEntry[]): EvidenceEntry[] {
     }
     if (
       role === "toolResult" &&
-      (message.toolName === "history_search" ||
+      ((message.toolName === "codemode" && hidden.has(message.toolCallId)) ||
+        message.toolName === "history_search" ||
         message.toolName === "history_read")
     ) {
       return [];
     }
-    const text =
-      role === "bashExecution"
+    const content =
+      edits.get(entry.id)?.content ??
+      (role === "bashExecution"
         ? `Command: ${message.command}\n${message.output}`
-        : textBlocks(edits.get(entry.id)?.content ?? message.content);
+        : message.content);
+    const text = textBlocks(content, hidden);
+    const prose =
+      role === "assistant" || role === "user" ? textBlocks(content) : "";
+    // A visible image-only turn still separates the surrounding work.
+    if (role === "user") {
+      pendingUser = true;
+    }
     if (!text.trim()) {
       return [];
     }
+    const startsExchange = pendingUser;
+    pendingUser = false;
     return [
       {
+        startsExchange,
         id: entry.id,
         role,
         timestamp: typeof entry.timestamp === "string" ? entry.timestamp : "",
         ...boundedPreview(text, evidenceBytes),
+        dialogue: boundedPreview(prose, evidenceBytes).text,
+        calls: role === "assistant" && text !== prose,
         outputReferences: role === "toolResult" ? outputReferences(text) : [],
       },
     ];
   });
 }
 
-export function evidenceDigest(entry: EvidenceEntry): string {
+export function exchanges(entries: EvidenceEntry[]) {
+  const groups: EvidenceEntry[][] = [];
+  for (const entry of entries) {
+    if (!groups.length || entry.startsExchange) {
+      groups.push([]);
+    }
+    groups.at(-1)!.push(entry);
+  }
+  return groups.map((items) => ({ items, key: evidenceDigest(items) }));
+}
+
+function evidenceDigest(entry: EvidenceEntry[]): string {
   return createHash("sha256").update(JSON.stringify(entry)).digest("hex");
 }
 
@@ -202,12 +259,13 @@ export function evidenceReference(
   source: string,
   tip: string,
   entry: EvidenceEntry,
+  key: string,
 ) {
   return (
     "history:v1:" +
-    Buffer.from(
-      JSON.stringify([source, tip, entry.id, evidenceDigest(entry)]),
-    ).toString("base64url")
+    Buffer.from(JSON.stringify([source, tip, entry.id, key])).toString(
+      "base64url",
+    )
   );
 }
 

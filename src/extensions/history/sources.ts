@@ -10,6 +10,7 @@ import {
 export type Candidate = { path: string };
 export type Source = {
   candidate: Candidate;
+  legacyCwd: string | null;
   stamp: string;
   size: number;
   transcript: Transcript;
@@ -64,10 +65,19 @@ export async function* candidates(
 
 export function sourceLoader(project: string) {
   const projectsByCwd = new Map<string, ReturnType<typeof gitProjectKey>>();
-  return async (
+  async function belongs(cwd: string) {
+    if (!isAbsolute(cwd)) {
+      return false;
+    }
+    if (!projectsByCwd.has(cwd)) {
+      projectsByCwd.set(cwd, gitProjectKey(cwd));
+    }
+    return (await projectsByCwd.get(cwd)) === project;
+  }
+  async function load(
     candidate: Candidate,
-    onIneligible?: () => void,
-  ): Promise<Source | undefined> => {
+    onIneligible?: (cwd: string | null) => void,
+  ): Promise<Source | undefined> {
     try {
       const initial = await fileStat(candidate.path);
       if (!initial) {
@@ -83,24 +93,16 @@ export function sourceLoader(project: string) {
         return undefined;
       }
       const { cwd } = transcript.header;
-      let resolved = recordedProject(transcript);
-      if (!resolved && isAbsolute(cwd)) {
-        // Older Pi files have only the working directory. Resolve it for
-        // readback without changing the original transcript.
-        if (!projectsByCwd.has(cwd)) {
-          projectsByCwd.set(cwd, gitProjectKey(cwd));
-        }
-        resolved = await projectsByCwd.get(cwd);
-      }
-      if (resolved !== project) {
-        if (resolved) {
-          onIneligible?.();
-        }
+      const recorded = recordedProject(transcript);
+      const legacyCwd = recorded ? null : cwd;
+      if (recorded ? recorded !== project : !(await belongs(cwd))) {
+        onIneligible?.(legacyCwd);
         return undefined;
       }
-      return { candidate, ...initial, transcript };
+      return { candidate, ...initial, transcript, legacyCwd };
     } catch {
       return undefined;
     }
-  };
+  }
+  return { load, belongs };
 }

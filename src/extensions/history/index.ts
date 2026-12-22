@@ -4,17 +4,12 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
 import { gitProjectKey } from "#lib/git";
-import { handleHistoryCommand } from "./command.ts";
 import { registerHistoryTools } from "./tools.ts";
 import { projectEntryType } from "./transcript.ts";
 
 export default function (pi: ExtensionAPI): void {
   const agentDir = getAgentDir();
   registerHistoryTools(pi, agentDir);
-  pi.registerCommand("history", {
-    description: "Report project History storage or rebuild its index",
-    handler: (args, ctx) => handleHistoryCommand(agentDir, args, ctx),
-  });
   pi.on("session_start", async (_event, ctx) => {
     const manager = ctx.sessionManager;
     const header = manager.getHeader();

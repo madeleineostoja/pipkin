@@ -170,10 +170,12 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
             "codemode",
             {
               code: `
+        const semantic = await tools.history_search({query:"nonexistenttoken",purpose:"review proof investigation"});
+        if (semantic.mode !== "hybrid" || !semantic.results.some(item => item.dialogue.some(line => line.text === "review investigation complete"))) throw new Error("missing semantic evidence: " + JSON.stringify(semantic));
         const search = await tools.history_search({query:"investigation complete"});
         const hit = search.results.find(item => item.role === "assistant");
         if (!hit) throw new Error("saved investigation not found: " + JSON.stringify(search));
-        const archive = await tools.history_read({reference:hit.reference,selection:{type:"exchange",radius:3}});
+        const archive = await tools.history_read({reference:hit.reference});
         const entry = archive.exchange.find(item => item.outputReferences.some(ref => ref !== ${JSON.stringify(foreign)}));
         if (!entry) throw new Error("capture link missing: " + JSON.stringify(archive));
         const output = await tools.history_read({reference:entry.reference,selection:{type:"output",outputReference:entry.outputReferences[0]}});

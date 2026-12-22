@@ -34,6 +34,30 @@ Revision `da5853fb703da2359555a9b5ced532dea35e2cfb`, Pi 1.11.0, Node 26.15.0, ma
 
 The negative control failed grading as intended. The agent could reformulate queries and inspect neighbours; the fixed query could not. Count useful evidence once even when two hits open the same conversation. These are single-run observations, not estimates of improvement or production latency.
 
+### Exchange retrieval comparison
+
+One `npm run eval -- history` trial per variant on 2026-12-22, same Pi, model and thinking as above. Entry search used `a6727bd` with the flag-based launcher in a disposable checkout. The two working-tree variants used the same fixtures and grading. The hybrid fixed probe added the case prompt as `purpose`; the live agent chose its own searches. The negative control was rejected in all three runs.
+
+Cells show ranks that opened supporting evidence; live History searches/reads; agent seconds; and agent/grader tokens in thousands. The absent case has no supporting approval. The trial suggestion ranked first throughout.
+
+| Case       | Entry                     | Exchange                  | Hybrid                    |
+| ---------- | ------------------------- | ------------------------- | ------------------------- |
+| Naming     | 5; 9/3; 31.9; 54.9/7.8    | 5; 6/0; 21.8; 35.9/9.2    | 4, 7; 2/0; 20.1; 33.2/4.2 |
+| Vocabulary | none; 7/2; 27.0; 48.9/2.6 | none; 6/1; 23.3; 42.0/4.2 | 2, 3; 1/0; 13.9; 18.1/2.7 |
+| Exact      | 1, 2; 1/1; 16.0; 28.7/1.7 | 1, 2; 1/0; 11.7; 15.3/1.4 | 1, 2; 1/0; 11.9; 15.6/1.4 |
+| Absent     | —; 6/1; 14.4; 30.5/2.8    | —; 5/0; 11.4; 22.2/4.1    | —; 4/0; 14.2; 31.4/4.1    |
+
+All answers passed except entry/absent (claimed no approval rather than no evidence of approval) and hybrid/naming (the grader lacked the cited implementation). Replaying the latter query located the implementation at rank 6, beyond the report's 6,000-character evidence cutoff in the eval workspace. Keep the failed grade distinct from retrieval quality. The hybrid probe recovered the watcher diagnosis and decision without keyword overlap but also returned weaker matches through rank 12. Omit `purpose` for precise lookup.
+
+A second hybrid run after the review fixes preserved all four fixed-probe rankings. Vocabulary and exact passed. Absent failed for the same overstatement as the entry baseline. Naming failed because the grader called the `budget1` citation invented; replay confirmed it at rank 7 beyond the same evidence cutoff. Treat both clipped naming verdicts as inconclusive for agent correctness, not as passing grades. Grading inputs were not expanded between variants.
+
+| Reviewed hybrid | Searches/reads | Agent seconds | Agent/grader tokens (thousands) |
+| --------------- | -------------- | ------------- | ------------------------------- |
+| Naming          | 2/2            | 27.4          | 38.0/5.5                        |
+| Vocabulary      | 1/0            | 15.3          | 28.2/3.4                        |
+| Exact           | 1/0            | 13.4          | 21.4/1.4                        |
+| Absent          | 1/0            | 11.8          | 23.7/3.3                        |
+
 ## Wider workflows
 
 Run `npm run eval -- workflows`. Workflows use the same agent and grading settings. Inspect the checks as well as the semantic verdict: a failed observable requirement overrides a positive judge.

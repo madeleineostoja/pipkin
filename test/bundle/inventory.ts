@@ -75,6 +75,5 @@ export const expectedCommands = {
   readonly: "readonly",
   processes: "processes",
   babysit: "babysit",
-  history: "history",
   papercuts: "papercuts",
 };

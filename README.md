@@ -37,7 +37,7 @@ Enable native `codemode`/`tool_search` discovery with `codemode.mode: "on"`. See
 
 ### History and research
 
-- **Project History** lets the main agent find previous conversations and inspect saved evidence across worktrees without resuming the original session.
+- **Project History** lets the main agent find earlier exchanges by keywords or meaning and inspect saved evidence across worktrees without resuming the original session.
 - Research uses user-configured native documentation MCP, existing `gh` authentication, and `npm search --json`; Pipkin has no research credential abstraction.
 - **Web Fetch** retrieves bounded, structured readable content from one public URL without authentication or page JavaScript, and contains noisy extractor console output.
 - **Headless Browser** lazily opens a separate browser session with a valid locale for local applications, page state, visual evidence, and navigation.
@@ -70,7 +70,6 @@ Native Pi owns MCP configuration, authentication, discovery, and `/mcp`, includi
 | `/readonly [on\|off]` | Inspect or change confirmation for `edit` and `write`                            |
 | `/processes`          | Inspect and stop current-session managed processes                               |
 | `/babysit`            | Tend the checked-out GitHub PR; see [Babysit controls](docs/features/babysit.md) |
-| `/history`            | Report project History storage or rebuild its index                              |
 | `/papercuts`          | Browse, discuss one finding with the agent, close, and clean up Papercuts        |
 
 Native Pi separately supplies `/mcp` for server management and authentication.
