@@ -126,5 +126,6 @@ Read the [Safety guide](docs/features/safety.md) before relying on these boundar
 - [Workflow tools](docs/features/workflow-tools.md)
 - [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
+- [Behavioural evals](docs/evals.md)
 
 MIT [LICENSE](LICENSE).
