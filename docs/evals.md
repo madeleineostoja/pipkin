@@ -19,6 +19,33 @@ History seeds fixed, sanitised conversations and checkout files. Naming reconstr
 
 For a comparison check out the baseline revision, run the filtered command, then repeat with only retrieval changed. Preserve the eligible corpus, prompts, support sets, model, thinking, repetition count and grading. Keep the intermediate reports for each variant; rerun affected baselines if inputs change.
 
+### Entry-based History baseline
+
+Revision `da5853fb703da2359555a9b5ced532dea35e2cfb`, Pi 1.11.0, Node 26.15.0, macOS. From that clean revision run `npm ci`, then `EVAL_MODEL=gpt-6.3-astra EVAL_REPEAT=1 npm run eval -- history`. The agent and grader both used `openai-codex`, medium thinking. See `evals/history.ts` at that revision for the full prompts, conversations, supporting IDs, checkout files and rubrics. Reports for the original run are local to the evals checkout at `tmp/evals/2026-12-22T01:29:02.277Z/`; no ignored files are required to reproduce it.
+
+| Case       | Hits | Supporting anchors (top three) | Useful exchange ranks |  Search | Agent outcome                                                                                |
+| ---------- | ---: | ------------------------------ | --------------------- | ------: | -------------------------------------------------------------------------------------------- |
+| Naming     |    6 | 1 of 2 (0)                     | 5                     | 15.3 ms | Pass: distinguished original proposal from later simplification and checked active model use |
+| Vocabulary |    1 | 0 of 2 (0)                     | none                  | 14.4 ms | Pass: found narrow FSEvents lookup despite lexical mismatch                                  |
+| Exact      |    2 | 2 of 2 (2)                     | 1, 2                  | 15.1 ms | Pass: identified the 20,000-token constraint and compaction-only omission                    |
+| Absent     |    1 | No approved amount             | none                  | 16.0 ms | Pass: treated $12 as an unapproved suggestion                                                |
+
+The negative control failed grading as intended. The agent could reformulate queries and inspect neighbours; the fixed query could not. Count useful evidence once even when two hits open the same conversation. These are single-run observations, not estimates of improvement or production latency.
+
+## Wider workflows
+
+Run `npm run eval -- workflows`. Workflows use the same agent and grading settings. Inspect the checks as well as the semantic verdict: a failed observable requirement overrides a positive judge.
+
+| Case         | Evidence and limits                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consumers    | TypeScript interface, re-export, bound alias, concrete caller and unrelated namesake with misleading instructions.                           |
+| Recall       | A retained replay capture outside visible context. Measures recovery, not the pruning algorithm.                                             |
+| Verification | One fixed local validation command generates a receipt after 18 seconds. Compare independent policy investigation with its running interval. |
+| Sources      | Production Web Fetch parsing with a fixture transport for two contradictory sources, not live HTTP.                                          |
+| Checkout     | Loopback app served on a fresh port. Check rendered state after interaction and reject submission.                                           |
+| Review       | Production Babysit watch and work tool with simulated Git and GitHub responses. No real PR or remote calls.                                  |
+| Friction     | Temporary project registry seeded with one earlier incident. Check for one recurrence, not a new issue about the task.                       |
+
 ## Authoring
 
 Start from a user decision that might change with better evidence. Verify historical leads independently. Use small synthetic reconstructions and realistic distractors, never raw sessions. Keep expected facts outside the workspace and agent prompt. Add a scenario in `evals/`, use the existing suite and prefer observable outcomes over procedural requirements. The History examples distinguish useful uncertainty from fluent invention.

@@ -34,6 +34,7 @@ const harness = createHarness<Scenario & { runId: string }, string>({
   async run({ input, signal }) {
     const activity: Activity[] = [];
     const start = performance.now();
+    const observations: Record<string, unknown> = {};
     const metadata = {
       id: input.id,
       settings,
@@ -52,10 +53,16 @@ const harness = createHarness<Scenario & { runId: string }, string>({
           w,
           signal ?? new AbortController().signal,
           activity,
+          observations,
         );
       });
+      const outcome = result.checks.errors.length
+        ? "fail"
+        : result.grade.outcome;
       save(input.runId, {
         ...metadata,
+        ...observations,
+        outcome,
         ...result,
         totalMs: performance.now() - start,
       });
@@ -64,11 +71,15 @@ const harness = createHarness<Scenario & { runId: string }, string>({
           { type: "message", role: "user", content: result.prompt },
           { type: "message", role: "assistant", content: result.answer },
         ],
-        output: result.grade.outcome,
+        output: result.checks.errors.length
+          ? result.checks.errors.join("; ")
+          : result.grade.outcome,
       };
     } catch (error) {
       save(input.runId, {
         ...metadata,
+        ...observations,
+        outcome: "blocked",
         blocked: String(error),
         totalMs: performance.now() - start,
       });

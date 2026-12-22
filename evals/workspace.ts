@@ -6,6 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { gitCommonDir, gitPrimaryWorktreeRoot } from "#lib/git";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -36,8 +37,18 @@ export async function isolated<T>(
       cwd,
       env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
     });
+    // Git environment overrides must never redirect History or Papercuts to a personal checkout.
+    if (
+      (await gitPrimaryWorktreeRoot(cwd)) !== cwd ||
+      realpathSync(await gitCommonDir(cwd)) !== join(cwd, ".git")
+    ) {
+      throw new Error("Fixture Git identity mismatch");
+    }
     for (const [name, content] of Object.entries(files)) {
-      const path = join(cwd, name);
+      const path = resolve(cwd, name);
+      if (!path.startsWith(cwd + "/")) {
+        throw new Error("Fixture file outside repository");
+      }
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, content);
     }
