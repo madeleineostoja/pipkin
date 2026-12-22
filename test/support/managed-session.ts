@@ -4,6 +4,7 @@ import {
   ModelRuntime,
   SessionManager,
   SettingsManager,
+  type AgentSession,
 } from "@earendil-works/pi-coding-agent";
 import { createFauxCore, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 
@@ -99,4 +100,16 @@ export async function createManagedSessionHarness(
     return { session: created.session };
   };
   return { createSession, faux, model, modelRuntime };
+}
+
+export async function useLocalFixtureExecution(session: AgentSession) {
+  // Evidence tests must also run inside hosts that cannot launch Seatbelt.
+  // Change only this fixture session; kernel policy is not under test here.
+  if (process.platform !== "darwin") {
+    return;
+  }
+  const runner = session.extensionRunner;
+  await runner
+    .getCommand("sandbox")!
+    .handler("off", runner.createCommandContext());
 }

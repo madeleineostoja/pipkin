@@ -19,7 +19,10 @@ import {
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { createManagedSessionHarness } from "../support/managed-session.ts";
+import {
+  createManagedSessionHarness,
+  useLocalFixtureExecution,
+} from "../support/managed-session.ts";
 import { createServer } from "node:http";
 import {
   cpSync,
@@ -904,6 +907,7 @@ describe("Pipkin bundle", () => {
     const fixture = await loadBundle({ nativeFactories: true });
     const host = await nativeSession(fixture);
     try {
+      await useLocalFixtureExecution(host.session);
       const results = await host.prompt([
         {
           name: "codemode",
