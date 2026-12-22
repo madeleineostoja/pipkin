@@ -13,7 +13,7 @@ Pipkin is an extension bundle for the [Pi](https://pi.dev) coding-agent harness.
 
 ## Getting started
 
-Pipkin requires Node.js 24 or later and Pi `^1.8.0`. Windows is unsupported. See [Development](docs/development.md#runtime-baseline) for verified versions.
+Pipkin requires Node.js 24 or later and Pi `^1.11.0`. Windows is unsupported. See [Development](docs/development.md#runtime-baseline) for verified versions.
 
 ```sh
 pi install git:github.com/madeleineostoja/pipkin
@@ -126,5 +126,6 @@ Read the [Safety guide](docs/features/safety.md) before relying on these boundar
 - [Workflow tools](docs/features/workflow-tools.md)
 - [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
+- [Behavioural evals](docs/evals.md)
 
 MIT [LICENSE](LICENSE).
