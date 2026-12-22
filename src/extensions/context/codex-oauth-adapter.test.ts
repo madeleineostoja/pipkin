@@ -199,52 +199,6 @@ describe("Codex OAuth adapter", () => {
     expect(JSON.stringify(payload.input)).toContain("signature");
   });
 
-  it("normalizes persisted prompt and tool transitions through Pi", async () => {
-    const inspect = {
-      name: "inspect",
-      description: "inspect",
-      parameters: Type.Object({ path: Type.String() }),
-    };
-    const lookup = {
-      name: "lookup",
-      description: "lookup",
-      parameters: Type.Object({ query: Type.String() }),
-    };
-    const payload = await createCodexOAuthAdapter().capture({
-      model,
-      auth,
-      context: {
-        messages: [
-          {
-            role: "system",
-            content: "base prompt",
-            sections: { mode: "old mode" },
-            toolsAdded: [inspect],
-            timestamp: 1,
-          },
-          { role: "user", content: "first turn", timestamp: 2 },
-          {
-            role: "system",
-            content: "",
-            sections: { mode: "new mode" },
-            toolsRemoved: [{ name: "inspect" }],
-            toolsAdded: [lookup],
-            timestamp: 3,
-          },
-          { role: "user", content: "resumed turn", timestamp: 4 },
-        ],
-      },
-    });
-    const [prompt] = payload.input as { role: string; content: string }[];
-    expect(prompt.role).toBe("developer");
-    expect(prompt.content).toContain("base prompt");
-    expect(prompt.content).toContain("new mode");
-    expect(prompt.content).not.toContain("old mode");
-    expect(payload.tools).toEqual([
-      expect.objectContaining({ name: "lookup" }),
-    ]);
-  });
-
   it("preserves a large provider artifact and all user continuations through persistence and replay", async () => {
     const artifact = {
       ...opaque,

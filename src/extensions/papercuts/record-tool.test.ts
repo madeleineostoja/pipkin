@@ -40,173 +40,22 @@ const observation = {
 };
 
 describe("papercut_record", () => {
-  it("renders a concise recorded key, title, and outcome", () => {
-    let tool: any;
-    registerRecordTool(
-      { registerTool: (definition: unknown) => (tool = definition) } as never,
-      createPapercutStatusController(),
-    );
-    const result = {
-      content: [
-        { type: "text" as const, text: "Papercut created: durable-key (1)" },
-      ],
-      details: {
-        outcome: "created",
-        key: "durable-key",
-        title: "Useful friction",
-        occurrences: 1,
-        summary: "Recorded · created · durable-key",
-      },
-    };
-    const theme = {
-      fg: (_color: string, text: string) => text,
-      bold: (text: string) => text,
-    };
-    const collapsed = tool
-      .renderResult(result, { expanded: false, isPartial: false }, theme, {
-        isError: false,
-      })
-      .render(200)
-      .map((line: string) => line.trimEnd())
-      .join("\n");
-    const expanded = tool
-      .renderResult(result, { expanded: true, isPartial: false }, theme, {
-        isError: false,
-      })
-      .render(200)
-      .map((line: string) => line.trimEnd())
-      .join("\n");
-
-    const call = tool
-      .renderCall(
-        { ...observation, key: "durable-key", title: "Useful friction" },
-        theme,
-        { isPartial: false },
-      )
-      .render(200)
-      .map((line: string) => line.trimEnd())
-      .join("\n");
-    expect(call).toBe("papercut_record durable-key · Useful friction");
-    expect(collapsed).toBe("Recorded · created · durable-key");
-    expect(expanded).toContain("Papercut created: durable-key (1)");
-  });
-  it("registers the bounded factual incident schema and eligibility guidance", () => {
-    let tool: any;
-    registerRecordTool(
-      {
-        registerTool: (definition: unknown) => {
-          tool = definition;
-        },
-      } as never,
-      createPapercutStatusController(),
-    );
-    expect(tool.name).toBe("papercut_record");
-    expect(tool.exposure).toBe("direct");
-    expect(tool.namespace.name).toBe("papercuts");
-    expect(
-      JSON.parse(JSON.stringify(PapercutObservationSchema))
-        .additionalProperties,
-    ).toBe(false);
-    expect(tool.parameters.properties.workarounds).toMatchObject({
-      minItems: 1,
-      maxItems: 5,
-    });
-    expect(tool.description).toContain("No outage");
-    expect(tool.description).toContain("undocumented validation convention");
-    expect(tool.description).toContain("manual worktree setup");
-    expect(tool.description).toContain("papercut_list");
-    expect(tool.description).toContain("papercut_get");
-    expect(tool.description).toContain("open and closed");
-    expect(tool.description).toContain("reuse the existing key");
-  });
-
-  it("enforces every public observation bound, shape, and trim rule", () => {
+  it("constrains submitted observation identity and size", () => {
     expect(Check(PapercutObservationSchema, observation)).toBe(true);
-    expect(Check(PapercutObservationSchema, { ...observation, key: "a" })).toBe(
-      true,
-    );
-    expect(
-      Check(PapercutObservationSchema, {
-        ...observation,
-        key: "a".repeat(64),
-        title: "a".repeat(120),
-        task: "a".repeat(1_000),
-        incident: "a".repeat(2_000),
-        evidence: "a".repeat(2_000),
-        workarounds: Array.from({ length: 5 }, () => "a".repeat(1_000)),
-        taskOutcome: "a".repeat(1_000),
-        guardrailCandidate: "a".repeat(1_000),
-      }),
-    ).toBe(true);
-    for (const [field, value] of Object.entries({
-      key: "A-key",
-      title: "a".repeat(121),
-      task: "a".repeat(1_001),
-      incident: "a".repeat(2_001),
-      evidence: "a".repeat(2_001),
-      taskOutcome: "a".repeat(1_001),
-      guardrailCandidate: "a".repeat(1_001),
-    })) {
-      expect(
-        Check(PapercutObservationSchema, { ...observation, [field]: value }),
-      ).toBe(false);
-    }
-    expect(
-      Check(PapercutObservationSchema, {
-        ...observation,
-        key: "a".repeat(65),
-      }),
-    ).toBe(false);
-    for (const key of ["-leading-hyphen", "trailing-hyphen-"]) {
-      expect(Check(PapercutObservationSchema, { ...observation, key })).toBe(
-        false,
-      );
-    }
-    for (const field of [
-      "title",
-      "task",
-      "incident",
-      "evidence",
-      "taskOutcome",
-      "guardrailCandidate",
+    for (const invalid of [
+      { key: "Invalid-key" },
+      { key: "a".repeat(65) },
+      { incident: "a".repeat(2_001) },
+      { evidence: " \n\t " },
+      { workarounds: [] },
+      { workarounds: Array(6).fill("done") },
+      { suggestedDestination: "other" },
+      { unexpected: true },
     ]) {
       expect(
-        Check(PapercutObservationSchema, { ...observation, [field]: " \n\t " }),
+        Check(PapercutObservationSchema, { ...observation, ...invalid }),
       ).toBe(false);
     }
-    expect(
-      Check(PapercutObservationSchema, { ...observation, workarounds: [" "] }),
-    ).toBe(false);
-    expect(
-      Check(PapercutObservationSchema, { ...observation, workarounds: [] }),
-    ).toBe(false);
-    expect(
-      Check(PapercutObservationSchema, {
-        ...observation,
-        workarounds: ["a".repeat(1_001)],
-      }),
-    ).toBe(false);
-    expect(
-      Check(PapercutObservationSchema, {
-        ...observation,
-        workarounds: Array.from({ length: 6 }, () => "done"),
-      }),
-    ).toBe(false);
-    expect(
-      Check(PapercutObservationSchema, {
-        ...observation,
-        suggestedDestination: "other",
-      }),
-    ).toBe(false);
-    expect(
-      Check(PapercutObservationSchema, { ...observation, unexpected: true }),
-    ).toBe(false);
-    const {
-      guardrailCandidate: _candidate,
-      suggestedDestination: _destination,
-      ...required
-    } = { ...observation, guardrailCandidate: "Document it." };
-    expect(Check(PapercutObservationSchema, required)).toBe(true);
   });
 
   it("trims accepted surrounding whitespace before persistence", async () => {

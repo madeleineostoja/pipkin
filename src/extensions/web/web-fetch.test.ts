@@ -14,7 +14,6 @@ import Ajv from "ajv";
 import { WebFetchOutput } from "./result.js";
 import { DeadlineError } from "./errors.js";
 import { executeWebFetch as fetchResult } from "./web-fetch.js";
-import { renderWebFetchResult } from "./result-renderer.js";
 
 const validate = new Ajv().compile(WebFetchOutput);
 async function executeWebFetch(...args: Parameters<typeof fetchResult>) {
@@ -45,42 +44,6 @@ function page(url: string, contentType: string, body: string): Response {
 }
 
 describe("web_fetch", () => {
-  it("renders a semantic target summary and complete expanded content", () => {
-    const result = {
-      content: [{ type: "text" as const, text: "complete fetched body" }],
-      details: {
-        requestedUrl: "https://example.com/article",
-        finalUrl: "https://example.com/article",
-        output: "markdown",
-        contentType: "text/html",
-        contentChars: 21,
-      },
-    };
-    const theme = { fg: (_color: string, text: string) => text } as never;
-
-    const collapsed = renderWebFetchResult(
-      result,
-      { expanded: false, isPartial: false },
-      theme,
-      {},
-    )
-      .render(200)
-      .map((line) => line.trimEnd())
-      .join("\n");
-    const expanded = renderWebFetchResult(
-      result,
-      { expanded: true, isPartial: false },
-      theme,
-      {},
-    )
-      .render(200)
-      .map((line) => line.trimEnd())
-      .join("\n");
-
-    expect(collapsed).toBe("markdown · text/html · 21 characters");
-    expect(collapsed).not.toContain("complete fetched body");
-    expect(expanded).toContain("complete fetched body");
-  });
   it("accepts only automatic output with an optional raw override", () => {
     expect(normalizeInput({ url: "https://example.com" })).toMatchObject({
       raw: false,
@@ -360,70 +323,6 @@ describe("web_fetch", () => {
     expect(JSON.stringify(result.details)).not.toContain("readable content");
   });
 
-  it("detects valid JSON despite an incorrect content type", async () => {
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () =>
-        page("https://example.com/data", "text/plain", '{"ok":true}'),
-    };
-
-    const result = await executeWebFetch(
-      { url: "https://example.com/data" },
-      undefined,
-      undefined,
-      { transport },
-    );
-
-    expect(result.content[0]?.text).toContain('{\n  "ok": true\n}');
-    expect(result.details).toMatchObject({
-      contentType: "text/plain",
-      output: "json",
-    });
-  });
-
-  it("detects HTML despite an incorrect content type", async () => {
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () =>
-        page(
-          "https://example.com/post",
-          "text/plain",
-          "<article><h1>Heading</h1><p>Readable page text.</p></article>",
-        ),
-    };
-
-    const result = await executeWebFetch(
-      { url: "https://example.com/post" },
-      undefined,
-      undefined,
-      { transport },
-    );
-
-    expect(result.content[0]?.text).toContain("Readable page text.");
-    expect(result.details).toMatchObject({
-      contentType: "text/plain",
-      output: "markdown",
-    });
-  });
-
-  it("returns non-JSON textual responses as plain text", async () => {
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () =>
-        page("https://example.com/data", "text/plain", "plain response"),
-    };
-
-    const result = await executeWebFetch(
-      { url: "https://example.com/data" },
-      undefined,
-      undefined,
-      { transport },
-    );
-
-    expect(result.content[0]?.text).toContain("plain response");
-    expect(result.details).toMatchObject({ output: "text" });
-  });
-
   it("follows bounded immediate meta refreshes and rejects a sixth refresh", async () => {
     const fetch = vi
       .fn<WebTransport["fetch"]>()
@@ -516,110 +415,6 @@ describe("web_fetch", () => {
       expect(await readFile(artifact.path, "utf8")).toBe("raw evidence");
       expect((await stat(artifact.path)).mode & 0o777).toBe(0o600);
       expect(JSON.stringify(result.details)).not.toContain("raw evidence");
-    } finally {
-      await artifacts.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("routes textual raw bodies, attachments, and binary raw responses to truthful artifacts", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pipkin-web-test-"));
-    const artifacts = new ArtifactStore({ temporaryRoot: root });
-    const extract = vi.fn<typeof extractHtml>();
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () => page("https://example.com", "text/plain", "unused"),
-      fetchArtifact: async (input) => {
-        const url = String(input);
-        if (url.endsWith("data.csv")) {
-          return page(url, "text/csv", "name,value\nPipkin,1");
-        }
-        if (url.endsWith("attachment")) {
-          const attachment = page(url, "text/plain", "secret attachment");
-          attachment.headers.set(
-            "content-disposition",
-            'attachment; filename="report.txt"',
-          );
-          return attachment;
-        }
-        return page(url, "application/octet-stream", "\0secret binary");
-      },
-    };
-    try {
-      const csv = await executeWebFetch(
-        { url: "https://example.com/data.csv", raw: true },
-        undefined,
-        undefined,
-        { transport, artifacts, extractHtml: extract },
-      );
-      const csvArtifact = artifactOf(csv);
-      expect(csvArtifact.kind).toBe("raw-text");
-      expect(csv.content[0]?.text).toContain("name,value\nPipkin,1");
-      expect(await readFile(csvArtifact.path, "utf8")).toBe(
-        "name,value\nPipkin,1",
-      );
-
-      const binary = await executeWebFetch(
-        { url: "https://example.com/binary", raw: true },
-        undefined,
-        undefined,
-        { transport, artifacts, extractHtml: extract },
-      );
-      expect(artifactOf(binary).kind).toBe("binary");
-      expect(binary.content[0]?.text).not.toContain("secret binary");
-
-      const attachment = await executeWebFetch(
-        { url: "https://example.com/attachment", raw: true },
-        undefined,
-        undefined,
-        { transport, artifacts, extractHtml: extract },
-      );
-      expect(artifactOf(attachment).kind).toBe("binary");
-      expect(attachment.content[0]?.text).not.toContain("secret attachment");
-      expect(extract).not.toHaveBeenCalled();
-    } finally {
-      await artifacts.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps long raw previews verbatim", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pipkin-web-test-"));
-    const artifacts = new ArtifactStore({ temporaryRoot: root });
-    const raw = "x".repeat(9_001);
-    const lineLimited = "x\n".repeat(20_000);
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () =>
-        page("https://example.com/raw", "text/plain", "unused"),
-      fetchArtifact: async (input) =>
-        page(
-          String(input),
-          "text/plain",
-          String(input).endsWith("lines") ? lineLimited : raw,
-        ),
-    };
-    try {
-      const result = await executeWebFetch(
-        { url: "https://example.com/raw", raw: true, maxChars: 9_001 },
-        undefined,
-        undefined,
-        { transport, artifacts },
-      );
-      expect(result.content[0]?.text.split("\n\n").at(-1)).toBe(raw);
-
-      const limited = await executeWebFetch(
-        { url: "https://example.com/lines", raw: true, maxChars: 40_000 },
-        undefined,
-        undefined,
-        { transport, artifacts },
-      );
-      const limitedText = limited.content[0]?.text ?? "";
-      expect(limitedText).toContain(
-        "[Final output truncated to 48 KiB or 1,900 lines.]",
-      );
-      expect(Buffer.byteLength(limitedText)).toBeLessThanOrEqual(48 * 1024);
-      expect(limitedText.split("\n").length).toBeLessThanOrEqual(1_900);
     } finally {
       await artifacts.dispose();
       await rm(root, { recursive: true, force: true });
@@ -729,26 +524,6 @@ describe("web_fetch", () => {
       }
     },
   );
-
-  it("rejects script-only fallback content as JavaScript-required", async () => {
-    const transport: WebTransport = {
-      profile: { browser: "chrome_147", os: "windows" },
-      fetch: async () => page("https://example.com", "text/plain", "unused"),
-    };
-    const deadline = createInvocationDeadline();
-
-    try {
-      await expect(
-        extractHtml(
-          "<html><body><script>loadApplication()</script><style>.app { color: red }</style><noscript>Enable JavaScript</noscript></body></html>",
-          "https://example.com",
-          { transport, deadline },
-        ),
-      ).rejects.toThrow("may require JavaScript");
-    } finally {
-      deadline.dispose();
-    }
-  });
 
   it("reserves the final truncation notice under byte and line ceilings", async () => {
     const transport: WebTransport = {

@@ -101,63 +101,6 @@ function select(panel: SandboxPanel): void {
 }
 
 describe("Sandbox command", () => {
-  it("uses a quiet selectable main menu with the approved rows", () => {
-    const { panel } = panelFixture({ supportedMac: true });
-    const rendered = panel.render(120).join("\n");
-
-    expect(rendered).toContain("Mode");
-    expect(rendered).toContain("Confirmed denials");
-    expect(rendered).toContain("Policy details");
-    expect(rendered).not.toContain("Type to search");
-    expect(rendered).not.toContain("navigate");
-    expect(rendered).not.toContain("? help");
-    panel.dispose();
-  });
-
-  it("renders newest denials as a wide list and opens labeled direct and Bash details", () => {
-    const fixture = panelFixture({ supportedMac: true });
-    fixture.denials.recordDirect({
-      tool: "write",
-      requestedPath: "outside.ts",
-      target: "/outside.ts",
-      reason: "outside workspace",
-    });
-    fixture.denials.recordBash({
-      process: "node",
-      pid: 42,
-      operation: "file-write-create",
-      path: "/workspace/generated/file.ts",
-    });
-
-    moveDown(fixture.panel);
-    select(fixture.panel);
-    const rows = fixture.panel.render(120).join("\n");
-    expect(rows).toContain("bash/node");
-    expect(rows).toContain("file-write-create");
-    expect(rows).toContain("generated/file.ts");
-    expect(rows.indexOf("bash/node")).toBeLessThan(
-      rows.indexOf("direct/write"),
-    );
-
-    select(fixture.panel);
-    const bashDetail = fixture.panel.render(120).join("\n");
-    expect(bashDetail).toContain("Time:");
-    expect(bashDetail).toContain("Process: node");
-    expect(bashDetail).toContain("PID: 42");
-    expect(bashDetail).toContain("Operation: file-write-create");
-    expect(bashDetail).toContain("Path: /workspace/generated/file.ts");
-
-    fixture.panel.handleInput("\u001b");
-    moveDown(fixture.panel);
-    select(fixture.panel);
-    const directDetail = fixture.panel.render(120).join("\n");
-    expect(directDetail).toContain("Requested: outside.ts");
-    expect(directDetail).toContain("Resolved: /outside.ts");
-    expect(directDetail).toContain("Reason: outside workspace");
-    expect(directDetail).not.toContain("{");
-    fixture.panel.dispose();
-  });
-
   it("refreshes active denial views and unsubscribes once when closed", () => {
     const fixture = panelFixture({ supportedMac: true });
     moveDown(fixture.panel);

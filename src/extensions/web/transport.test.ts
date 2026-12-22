@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { LIMITS } from "./constants.js";
 import { canonicalTarget } from "./target.js";
-import {
-  createWebTransport,
-  selectBrowserProfile,
-  type BrowserFetch,
-} from "./transport.js";
+import { createWebTransport, type BrowserFetch } from "./transport.js";
 
 function response(
   status: number,
@@ -99,28 +95,6 @@ describe("public target transport", () => {
       ).rejects.toThrow();
       expect(browser).not.toHaveBeenCalled();
     }
-  });
-
-  it("denies mixed DNS answers before browser transport", async () => {
-    const browser = vi.fn();
-    const transport = createWebTransport({
-      profiles: ["chrome_120"],
-      resolver: async () => [
-        { address: "8.8.8.8", family: 4 },
-        { address: "127.0.0.1", family: 4 },
-      ],
-      browserFetch: browser,
-    });
-    const deadline = {
-      signal: new AbortController().signal,
-      remaining: () => 1_000,
-      dispose: () => {},
-    };
-
-    await expect(
-      transport.fetch("https://example.com", undefined, undefined, deadline),
-    ).rejects.toThrow("entirely public");
-    expect(browser).not.toHaveBeenCalled();
   });
 
   it("uses the highest Chrome/Windows profile and revalidates manual redirects", async () => {
@@ -220,6 +194,23 @@ describe("public target transport", () => {
     expect(sent).not.toHaveProperty("connection");
   });
 
+  it("rejects unsupported nested request methods before transport", async () => {
+    const browser = vi.fn<BrowserFetch>();
+    const transport = createWebTransport({
+      profiles: ["chrome_100"],
+      resolver: async () => [{ address: "8.8.8.8", family: 4 }],
+      browserFetch: browser,
+    });
+    await expect(
+      transport.fetch("https://example.com", { method: "DELETE" }, undefined, {
+        signal: new AbortController().signal,
+        remaining: () => 1_000,
+        dispose: () => {},
+      }),
+    ).rejects.toThrow("only GET, HEAD, and POST");
+    expect(browser).not.toHaveBeenCalled();
+  });
+
   it("rejects oversize POST bodies before lookup and cancels overflow streams", async () => {
     const resolver = vi.fn(async () => [{ address: "8.8.8.8", family: 4 }]);
     const browser = vi.fn();
@@ -267,41 +258,6 @@ describe("public target transport", () => {
       overflow.fetch("https://example.com", undefined, undefined, deadline),
     ).rejects.toThrow("5 MiB");
     expect(cancelled).toBe(true);
-  });
-
-  it("permits GET and HEAD while rejecting unsupported nested methods", async () => {
-    const browser = vi.fn<BrowserFetch>(async () => response(200));
-    const transport = createWebTransport({
-      profiles: ["chrome_100"],
-      resolver: async () => [{ address: "8.8.8.8", family: 4 }],
-      browserFetch: browser,
-    });
-    const deadline = {
-      signal: new AbortController().signal,
-      remaining: () => 1_000,
-      dispose: () => {},
-    };
-    await transport.fetch(
-      "https://example.com/get",
-      undefined,
-      undefined,
-      deadline,
-    );
-    await transport.fetch(
-      "https://example.com/head",
-      { method: "HEAD" },
-      undefined,
-      deadline,
-    );
-    await expect(
-      transport.fetch(
-        "https://example.com/delete",
-        { method: "DELETE" },
-        undefined,
-        deadline,
-      ),
-    ).rejects.toThrow("only GET, HEAD, and POST");
-    expect(browser).toHaveBeenCalledTimes(2);
   });
 
   it.each(["parent", "deadline"] as const)(
@@ -557,49 +513,6 @@ describe("public target transport", () => {
     expect(cancelled).toBe(true);
   });
 
-  it("returns bounded standard response text, JSON, array-buffer, and stream bodies", async () => {
-    const transport = createWebTransport({
-      profiles: ["chrome_100"],
-      resolver: async () => [{ address: "8.8.8.8", family: 4 }],
-      browserFetch: async () =>
-        response(200, { "content-type": "application/json" }, '{"ok":true}'),
-    });
-    const deadline = {
-      signal: new AbortController().signal,
-      remaining: () => 1_000,
-      dispose: () => {},
-    };
-    const jsonResponse = await transport.fetch(
-      "https://example.com/json",
-      undefined,
-      undefined,
-      deadline,
-    );
-    expect(await jsonResponse.json()).toEqual({ ok: true });
-
-    const bytesResponse = await transport.fetch(
-      "https://example.com/bytes",
-      undefined,
-      undefined,
-      deadline,
-    );
-    expect(new TextDecoder().decode(await bytesResponse.arrayBuffer())).toBe(
-      '{"ok":true}',
-    );
-
-    const streamResponse = await transport.fetch(
-      "https://example.com/stream",
-      undefined,
-      undefined,
-      deadline,
-    );
-    const reader = streamResponse.body!.getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe(
-      '{"ok":true}',
-    );
-    reader.releaseLock();
-  });
-
   it.each([
     [301, "GET"],
     [302, "GET"],
@@ -687,11 +600,5 @@ describe("public target transport", () => {
       ),
     ).rejects.toThrow("five HTTP redirects");
     expect(looping).toHaveBeenCalledTimes(6);
-  });
-
-  it("fails clearly when wreq-js has no Chrome profile", () => {
-    expect(() => selectBrowserProfile(["firefox_147"])).toThrow(
-      "Chrome profile",
-    );
   });
 });

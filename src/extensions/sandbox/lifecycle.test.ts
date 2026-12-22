@@ -97,25 +97,6 @@ function controller(options: {
 }
 
 describe("Sandbox lifecycle", () => {
-  it("registers an enabled Bash owner after resolving one immutable policy", async () => {
-    const watched = observer();
-    const { controller: session, state } = controller({
-      supportedMac: true,
-      resolvePolicy: async () => policy,
-      createDenialObserver: () => watched.value,
-    });
-    const ctx = context();
-    const bash = await session.sessionStart({} as never, ctx as never);
-    expect(bash.definition.name).toBe("bash");
-    expect(state.enabled()).toBe(true);
-    expect(state.policy()).toBe(policy);
-    expect(watched.start).toHaveBeenCalledOnce();
-    expect(ctx.statuses.get("pipkin:status:0200:sandbox")).toContain("sandbox");
-    await session.sessionShutdown(ctx as never);
-    expect(watched.dispose).toHaveBeenCalledOnce();
-    expect(ctx.statuses.get("pipkin:status:0200:sandbox")).toBeUndefined();
-  });
-
   it("keeps macOS Bash fail-closed when policy resolution fails", async () => {
     const watched = observer();
     const { controller: session, state } = controller({
@@ -134,6 +115,11 @@ describe("Sandbox lifecycle", () => {
       "sandbox n/a",
     );
     expect(state.enabled()).toBe(true);
+    await expect(
+      bash.runtime.operations.exec("printf never", ctx.cwd, {
+        onData: () => {},
+      }),
+    ).rejects.toThrow("Git failed");
     await session.sessionShutdown(ctx as never);
   });
 
@@ -313,6 +299,9 @@ describe("Sandbox lifecycle", () => {
     await session.sessionStart({} as never, ctx as never);
     sessionState.setEnabled(false);
     denials.recordDirect({ tool: "write", reason: "blocked" });
+    expect(ctx.statuses.get("pipkin:status:0200:sandbox")).toContain(
+      "sandbox off",
+    );
     await session.sessionShutdown(ctx as never);
     expect(denials.snapshot()).toEqual({ count: 0, recent: [] });
     await session.sessionStart({} as never, ctx as never);

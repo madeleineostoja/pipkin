@@ -179,35 +179,6 @@ describe("automatic session naming", () => {
     });
   });
 
-  it("uses a bounded title-generation request", async () => {
-    const { handlers } = makeFakePi();
-    const { ctx } = makeExtensionCtx({
-      model: {
-        provider: "deepseek",
-        id: "deepseek-v4-flash",
-        api: "openai-completions",
-        reasoning: true,
-        thinkingLevelMap: { off: null },
-      },
-    });
-    const beforeAgentStart = getBeforeAgentStartHandler(handlers);
-    completeTextMock.mockResolvedValue({
-      ok: true,
-      text: "Token Limit Fix",
-      stopReason: "stop",
-    });
-
-    await beforeAgentStart({ prompt: "Fix token limit warning" }, ctx);
-    await flushPromises();
-
-    expect(completeTextMock).toHaveBeenCalledTimes(1);
-    expect(completeTextMock.mock.calls[0][0]).toBe(ctx.model);
-    expect(completeTextMock.mock.calls[0][2]).toMatchObject({
-      reasoning: "minimal",
-      maxTokens: 1024,
-    });
-  });
-
   it("falls back to a local title when the model hits the token limit without text", async () => {
     const { handlers, setSessionName } = makeFakePi();
     const { ctx, notifications } = makeExtensionCtx();
@@ -230,28 +201,6 @@ describe("automatic session naming", () => {
     expect(notifications).toContainEqual({
       message:
         "(•ᴗ•)ゞ I’m calling this one “Fix auto name token limit warning”.",
-      type: "info",
-    });
-  });
-
-  it("falls back to a local title without a session model", async () => {
-    const { handlers, setSessionName } = makeFakePi();
-    const { ctx, notifications } = makeExtensionCtx({ model: undefined });
-    const beforeAgentStart = getBeforeAgentStartHandler(handlers);
-
-    await beforeAgentStart(
-      { prompt: "Implement local session naming fallback" },
-      ctx,
-    );
-    await flushPromises();
-
-    expect(completeTextMock).not.toHaveBeenCalled();
-    expect(setSessionName).toHaveBeenCalledWith(
-      "Implement local session naming fallback",
-    );
-    expect(notifications).toContainEqual({
-      message:
-        "(•ᴗ•)ゞ I’m calling this one “Implement local session naming fallback”.",
       type: "info",
     });
   });

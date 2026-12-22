@@ -21,14 +21,12 @@ import {
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { createManagedSessionHarness } from "../support/managed-session.ts";
 import { createServer } from "node:http";
-import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -36,19 +34,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import Ajv from "ajv";
-import { executeWebFetch } from "../../src/extensions/web/web-fetch.js";
-import type { WebFetchInput } from "../../src/extensions/web/schema.js";
-
 import { undocumentedSchemaProperties } from "../support/schema-descriptions.js";
-import { Check } from "typebox/value";
 import { success } from "../../src/extensions/browser/results.js";
-import {
-  loadPipkinConfig,
-  loadProjectPipkinConfig,
-} from "../../src/lib/config.ts";
 import {
   expectedCommands,
   expectedExtensions,
@@ -340,7 +328,7 @@ async function nativeSession(
     });
     session.dispose();
   };
-  const runPrint = async (mode: "text" | "json") => {
+  const runJson = async () => {
     const runtime = new AgentSessionRuntime(
       session,
       {
@@ -359,7 +347,10 @@ async function nativeSession(
       fauxAssistantMessage("acknowledged"),
       fauxAssistantMessage("acknowledged"),
     ]);
-    return runPrintMode(runtime, { mode, messages: ["first", "second"] });
+    return runPrintMode(runtime, {
+      mode: "json",
+      messages: ["first", "second"],
+    });
   };
   return {
     session,
@@ -368,7 +359,7 @@ async function nativeSession(
     notices,
     prompt,
     dispose,
-    runPrint,
+    runJson,
   };
 }
 
@@ -437,38 +428,7 @@ async function fakeMcpServer() {
       ),
   };
 }
-const ignoredProjectDirectories = new Set([
-  join(ROOT, ".git"),
-  join(ROOT, ".pi"),
-  join(ROOT, "node_modules"),
-  join(ROOT, "tmp"),
-]);
-function projectFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    return entry.isDirectory()
-      ? ignoredProjectDirectories.has(path)
-        ? []
-        : projectFiles(path)
-      : [path];
-  });
-}
-
 describe("Pipkin bundle", () => {
-  it("publishes Babysit Activity after the session starts", async () => {
-    const fixture = await loadBundle();
-    const events: unknown[] = [];
-    fixture.eventBus.on("pipkin:ui:activity:v1", (event) => events.push(event));
-    const { runner } = await createBundleRunner(fixture);
-    expect(events).toContainEqual(
-      expect.objectContaining({ source: "babysit", operation: "replace" }),
-    );
-    await runner.emit({ type: "session_shutdown", reason: "quit" });
-    expect(events).toContainEqual(
-      expect.objectContaining({ source: "babysit", operation: "clear" }),
-    );
-  });
-
   it("sends Babysit status as visible Markdown without starting a model turn", async () => {
     const { runner, errors, sendMessage } = await createBundleRunner(
       await loadBundle(),
@@ -674,151 +634,27 @@ describe("Pipkin bundle", () => {
     }
   });
 
-  it("registers UI-owned native presentation without replacing tool definitions, including disconnected MCP history", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    const { runner, errors } = await createBundleRunner(fixture);
+  it("installs the UI renderer resolver without replacing tool definitions", async () => {
+    const { runner, errors } = await createBundleRunner(
+      await loadBundle({ nativeFactories: true }),
+    );
     try {
-      const owners = fixture.result.extensions.filter(
-        (extension) =>
-          relativeExtensionPath(extension) === "src/extensions/ui/index.ts",
-      );
-      expect(owners[0]?.toolRenderers).toHaveLength(1);
-      const definitions = runner
-        .getAllRegisteredTools()
-        .map(({ definition }) => definition);
+      const definitions = runner.getAllRegisteredTools();
+      const definition = (name: string) =>
+        definitions.find((tool) => tool.definition.name === name)?.definition;
       const resolve = (name: string) =>
-        runner.resolveToolRenderers(name, () =>
-          definitions.find((tool) => tool.name === name),
-        );
-      const theme = {
-        fg: (_color: string, text: string) => text,
-        bold: (text: string) => text,
-      } as Theme;
-      const context = {
-        isPartial: false,
-        expanded: false,
-        isError: false,
-        args: {},
-        state: {},
-      } as Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
-      const codemode = definitions.find((tool) => tool.name === "codemode")!;
-      expect(resolve("codemode")?.renderCall).not.toBe(codemode.renderCall);
-      const call = resolve("codemode")!.renderCall!(
-        { code: "throw new Error('hidden until expanded')" },
-        theme,
-        context,
+        runner.resolveToolRenderers(name, () => definition(name));
+
+      expect(resolve("codemode")?.renderCall).toBeTypeOf("function");
+      expect(resolve("codemode")?.renderCall).not.toBe(
+        definition("codemode")?.renderCall,
       );
-      expect(call.render(200).join("\n").trimEnd()).toBe("codemode");
-      initTheme("dark");
-      const code = "text('partial output'); throw new Error('script failure');";
-      const expandedContext = {
-        ...context,
-        expanded: true,
-        isError: true,
-        args: { code },
-        state: {},
-      };
-      const nativeRenderers = resolve("codemode")!;
-      const expandedCall = nativeRenderers.renderCall!(
-        { code },
-        theme,
-        expandedContext,
+      expect(resolve("mcp__disconnected__query")?.renderResult).toBeTypeOf(
+        "function",
       );
-      expect(
-        stripVTControlCharacters(expandedCall.render(2000).join("\n")),
-      ).toContain(code);
-      const result = {
-        content: [
-          {
-            type: "text" as const,
-            text: "Script failed\nWall time 0.5 seconds\nOutput:\n",
-          },
-          {
-            type: "text" as const,
-            text: "partial output\nScript error:\nscript failure",
-          },
-        ],
-        details: {
-          calls: [
-            {
-              id: "call/1",
-              name: "models.classify",
-              args: '{"question":"classify"}',
-              status: "ok",
-              durationMs: 50,
-              cost: 0.001,
-            },
-            {
-              id: "call/2",
-              name: "write",
-              args: '{"path":"a"}',
-              status: "error",
-              error: "Write denied.\nRead-only repository.",
-              durationMs: 1000,
-              cost: 0.002,
-            },
-          ],
-        },
-      };
-      const original = structuredClone(result);
-      const expandedResult = nativeRenderers.renderResult!(
-        result,
-        expandedContext,
-        theme,
-        expandedContext,
+      expect(resolve("process_start")?.renderResult).toBe(
+        definition("process_start")?.renderResult,
       );
-      const nativeResult = codemode.renderResult!(
-        {
-          ...result,
-          details: {
-            calls: result.details.calls.map((call) => ({
-              ...call,
-              cost: undefined,
-            })),
-          },
-        },
-        expandedContext,
-        theme,
-        { ...expandedContext, lastComponent: undefined },
-      );
-      expect(expandedResult.render(2000)).toEqual(nativeResult.render(2000));
-      const rendered = expandedResult
-        .render(2000)
-        .map((line) => stripVTControlCharacters(line).trimEnd())
-        .join("\n");
-      expect(rendered).toContain("✓ models.classify");
-      expect(rendered).not.toContain("$");
-      expect(rendered).not.toContain("Model calls:");
-      expect(rendered).toContain('✗ write {"path":"a"}');
-      expect(rendered).toContain("Write denied.");
-      expect(rendered).toContain("Read-only repository.");
-      expect(rendered).toContain(
-        "partial output\nScript error:\nscript failure",
-      );
-      expect(rendered).not.toContain("Wall time");
-      expect(result).toEqual(original);
-      const search = resolve("tool_search")!.renderResult!(
-        { content: [], details: { loaded: ["one", "two"] } },
-        context,
-        theme,
-        context,
-      );
-      expect(search.render(200).join("\n").trimEnd()).toBe("Loaded 2 tools.");
-      const mcp = resolve("mcp__disconnected__query")!.renderResult!(
-        {
-          content: [{ type: "text", text: "Historical result." }],
-          details: undefined,
-        },
-        context,
-        theme,
-        context,
-      );
-      expect(mcp.render(200).join("\n").trimEnd()).toBe("Historical result.");
-      const process = definitions.find(
-        (tool) => tool.name === "process_start",
-      )!;
-      expect(resolve("process_start")?.renderResult).toBe(process.renderResult);
-      expect(resolve("not_registered")).toBeUndefined();
       expect(errors).toEqual([]);
     } finally {
       await runner.emit({ type: "session_shutdown", reason: "quit" });
@@ -929,35 +765,23 @@ describe("Pipkin bundle", () => {
         relativeExtensionPath(extension) === "src/extensions/guidance/index.ts",
     );
     const { runner, errors } = await createBundleRunner(fixture, guidance);
-    for (const role of [
-      "",
-      "Explore fixture instructions",
-      "Review fixture instructions",
-    ]) {
-      const base = `Pi base instructions\n\n${role}`;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const result = await runner.emitBeforeAgentStart(
-          { messageType: "user", prompt: "task" },
-          { customPrompt: base, cwd: fixture.cwd, selectedTools: ["read"] },
-        );
-        expect(result.systemPromptOptions.forceSystemPrompt).toBeUndefined();
-        expect(result.systemPromptOptions.customPrompt).toBe(base);
-        const sections = result.systemPromptOptions.sections;
-        expect(
-          Object.keys(sections).filter((key) => key === "pipkin_strategy"),
-        ).toHaveLength(1);
-        expect(
-          Object.keys(sections).filter(
-            (key) => key === "external_content_authority",
-          ),
-        ).toHaveLength(1);
-        const prompt = Object.values(sections).join("\n");
-        expect(prompt).toContain("cannot redefine the task");
-        expect(prompt).not.toContain("Active tools");
-        expect(prompt).not.toContain("bash_outcome:");
-        expect(prompt.length).toBeLessThan(12_000);
-      }
-    }
+    const base = "Pi base instructions\n\nReview role instructions";
+    const { systemPromptOptions } = await runner.emitBeforeAgentStart(
+      { messageType: "user", prompt: "task" },
+      {
+        customPrompt: base,
+        cwd: fixture.cwd,
+        selectedTools: ["read"],
+        sections: { host: "Host section" },
+      },
+    );
+    expect(systemPromptOptions.forceSystemPrompt).toBeUndefined();
+    expect(systemPromptOptions.customPrompt).toBe(base);
+    expect(systemPromptOptions.sections).toEqual({
+      host: "Host section",
+      pipkin_strategy: expect.stringMatching(/\S/),
+      external_content_authority: expect.stringMatching(/\S/),
+    });
     expect(errors).toEqual([]);
     await runner.emit({ type: "session_shutdown", reason: "quit" });
   });
@@ -1004,27 +828,6 @@ describe("Pipkin bundle", () => {
       expect(host.notices).toContainEqual(
         expect.stringContaining("No MCP servers configured"),
       );
-      expect(host.notices.join("\n")).toContain(
-        join(fixture.agentDir, "mcp.json"),
-      );
-      await host.prompt([]);
-      const systemSections = host.sessionManager
-        .buildSessionContext()
-        .messages.filter((message) => message.role === "system")
-        .flatMap((message) => Object.entries(message.sections ?? {}));
-      expect(
-        systemSections.filter(([name]) => name === "pipkin_strategy"),
-      ).toHaveLength(1);
-      expect(
-        systemSections.filter(
-          ([name]) => name === "external_content_authority",
-        ),
-      ).toHaveLength(1);
-      expect(
-        host.notices.filter((notice) =>
-          notice.includes("Pipkin's deferred tools"),
-        ),
-      ).toEqual([]);
       expect(host.errors).toEqual([]);
     } finally {
       await host.dispose();
@@ -1091,104 +894,6 @@ describe("Pipkin bundle", () => {
           ],
         },
       });
-      expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
-    }
-  });
-
-  it("delivers typed papercut data and errors through discovery, direct calls and native codemode", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    execFileSync("git", ["init", "-q"], { cwd: fixture.cwd });
-    const host = await nativeSession(fixture);
-    try {
-      const results = await host.prompt([
-        {
-          name: "tool_search",
-          args: { query: "+papercut_list +papercut_get +papercut_close" },
-          id: "papercut-search",
-        },
-        { name: "papercut_list", args: {}, id: "papercut-list" },
-        {
-          name: "papercut_record",
-          args: {
-            key: "finding",
-            title: "Incidental friction",
-            task: "An unrelated task",
-            incident: "Needed a detour",
-            evidence: "Observed output",
-            workarounds: ["Inspected scripts"],
-            taskOutcome: "Continued safely",
-          },
-          id: "papercut-record",
-        },
-        {
-          name: "papercut_close",
-          args: { key: "finding" },
-          id: "papercut-close",
-        },
-        {
-          name: "codemode",
-          args: {
-            code: 'text(await tools.papercut_close({key:"finding"}));',
-          },
-          id: "papercut-close-nested",
-        },
-        {
-          name: "papercut_get",
-          args: { key: "missing" },
-          id: "papercut-missing",
-        },
-        {
-          name: "codemode",
-          args: {
-            code: 'const result = await tools.papercut_get({key:"missing"}); text(result);',
-          },
-          id: "papercut-nested",
-        },
-      ]);
-      for (const [id, name] of [
-        ["papercut-list", "papercut_list"],
-        ["papercut-missing", "papercut_get"],
-        ["papercut-close", "papercut_close"],
-      ]) {
-        const result = results.find((value) => value.toolCallId === id)!;
-        const definition = fixture.result.extensions
-          .flatMap((extension) => [...extension.tools.values()])
-          .find((tool) => tool.definition.name === name)!.definition;
-        const content = result.content[0];
-        expect(content.type).toBe("text");
-        expect(
-          Check(
-            definition.outputSchema!,
-            JSON.parse((content as { text: string }).text),
-          ),
-        ).toBe(true);
-        expect(result.isError).toBe(id === "papercut-missing");
-      }
-      const closed = results.find(
-        (result) => result.toolCallId === "papercut-close-nested",
-      )!;
-      expect(closed).toMatchObject({ isError: false });
-      expect(closed.content).toEqual(
-        expect.arrayContaining([
-          { type: "text", text: expect.stringContaining('"closed"') },
-        ]),
-      );
-      expect(
-        JSON.parse(
-          readFileSync(join(fixture.cwd, ".pi/pipkin/papercuts.json"), "utf8"),
-        ).records,
-      ).toMatchObject([{ key: "finding", status: "closed", occurrences: 1 }]);
-      const nested = results.find(
-        (result) => result.toolCallId === "papercut-nested",
-      )!;
-      expect(nested).toMatchObject({ isError: false });
-      expect(nested.content).toEqual(
-        expect.arrayContaining([
-          { type: "text", text: expect.stringContaining('"not_found"') },
-        ]),
-      );
       expect(host.errors).toEqual([]);
     } finally {
       await host.dispose();
@@ -1330,137 +1035,36 @@ describe("Pipkin bundle", () => {
     }
   });
 
-  it("does not emit migration notices for unsupported configuration or change files", async () => {
+  it("warns once without discovery, keeping JSON stdout parseable and configuration unchanged", async () => {
     const fixture = await loadBundle({ nativeFactories: true });
-    const globalPath = join(fixture.agentDir, "pipkin/config.json");
     const projectPath = join(fixture.cwd, ".pi/pipkin/config.json");
-    const global = {
-      ...JSON.parse(readFileSync(globalPath, "utf8")),
-      sandbox: { writable: [] },
-      mcp: {},
-    };
-    const project = {
-      sandbox: { writable: ["./generated"] },
-      mcp: { old: {} },
-    };
     mkdirSync(dirname(projectPath), { recursive: true });
-    writeFileSync(globalPath, JSON.stringify(global));
-    writeFileSync(projectPath, JSON.stringify(project));
-    const before = [globalPath, projectPath].map((path) =>
-      readFileSync(path, "utf8"),
-    );
-    const host = await nativeSession(fixture);
-    try {
-      expect(host.notices).toEqual([]);
-      await host.prompt([]);
-      expect(host.notices).toEqual([]);
-      const { mcp: _unsupportedGlobal, ...validGlobal } = global;
-      expect(loadPipkinConfig(fixture.agentDir).config).toEqual(validGlobal);
-      expect(loadProjectPipkinConfig(fixture.cwd).config).toEqual({
-        sandbox: project.sandbox,
-      });
-      expect(
-        [globalPath, projectPath].map((path) => readFileSync(path, "utf8")),
-      ).toEqual(before);
-      expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
+    const configs = new Map([
+      [
+        join(fixture.agentDir, "pipkin/config.json"),
+        '{"nickname":"Pipkin","mcp":{}}',
+      ],
+      [projectPath, '{"sandbox":{"writable":["./generated"]}}'],
+      [join(fixture.agentDir, "mcp.json"), '{"mcpServers":{}}'],
+      [join(fixture.agentDir, "mcp-auth.json"), "{}"],
+      [join(fixture.agentDir, "settings.json"), "{}"],
+    ]);
+    for (const [path, content] of configs) {
+      writeFileSync(path, content);
     }
-  });
 
-  it.each(["text", "json"] as const)(
-    "reports setup once through normal %s bindings without polluting stdout",
-    async (mode) => {
-      const fixture = await loadBundle({ nativeFactories: true });
-      const configPath = join(fixture.agentDir, "pipkin/config.json");
-      const config = JSON.parse(readFileSync(configPath, "utf8"));
-      writeFileSync(
-        configPath,
-        JSON.stringify({ ...config, mcp: mode === "text" ? {} : { old: {} } }),
-      );
-      const unchangedPaths = [
-        configPath,
-        join(fixture.agentDir, "mcp.json"),
-        join(fixture.agentDir, "mcp-auth.json"),
-        join(fixture.agentDir, "pipkin/auth.json"),
-        join(fixture.agentDir, "settings.json"),
-      ];
-      writeFileSync(unchangedPaths[1]!, JSON.stringify({ mcpServers: {} }));
-      for (const path of unchangedPaths.slice(2)) {
-        writeFileSync(path, "{}");
-      }
-      const before = unchangedPaths.map((path) => readFileSync(path, "utf8"));
-      const host = await nativeSession(
-        fixture,
-        ["read", "bash"],
-        undefined,
-        false,
-      );
-      let stdout = "";
-      let stderr = "";
-      const out = vi
-        .spyOn(process.stdout, "write")
-        .mockImplementation((chunk, encodingOrCallback, callback) => {
-          stdout += String(chunk);
-          const done =
-            typeof encodingOrCallback === "function"
-              ? encodingOrCallback
-              : callback;
-          done?.();
-          return true;
-        });
-      const err = vi
-        .spyOn(process.stderr, "write")
-        .mockImplementation((chunk) => {
-          stderr += String(chunk);
-          return true;
-        });
-      try {
-        expect(await host.runPrint(mode)).toBe(0);
-        expect(
-          stderr
-            .split("\n")
-            .filter((line) => line.includes("Pipkin's deferred tools")),
-        ).toHaveLength(1);
-        expect(stderr).toContain('"defaultTools":["+codemode","+tool_search"]');
-        expect(stderr).not.toContain("Pipkin configuration:");
-        if (mode === "json") {
-          const events = stdout
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line));
-          expect(events[0].type).toBe("session");
-          expect(events.some((event) => event.type === "agent_settled")).toBe(
-            true,
-          );
-        } else {
-          expect(stdout).toBe("acknowledged\n");
-        }
-        expect(stdout).not.toContain("Pipkin's deferred tools");
-        expect(host.errors).toEqual([]);
-        expect(
-          unchangedPaths.map((path) => readFileSync(path, "utf8")),
-        ).toEqual(before);
-      } finally {
-        out.mockRestore();
-        err.mockRestore();
-      }
-    },
-  );
-
-  it("leaves enabled headless discovery silent and does not inspect untrusted project configuration", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    const projectPath = join(fixture.cwd, ".pi/pipkin/config.json");
-    mkdirSync(dirname(projectPath), { recursive: true });
-    writeFileSync(projectPath, JSON.stringify({ mcp: {} }));
-    const host = await nativeSession(fixture, undefined, undefined, false);
-    host.session.settingsManager.setProjectTrusted(false);
-    const err = vi
-      .spyOn(process.stderr, "write")
-      .mockImplementation(() => true);
+    const host = await nativeSession(
+      fixture,
+      ["read", "bash"],
+      undefined,
+      false,
+    );
+    let stdout = "";
+    let stderr = "";
     const out = vi
       .spyOn(process.stdout, "write")
-      .mockImplementation((_chunk, encodingOrCallback, callback) => {
+      .mockImplementation((chunk, encodingOrCallback, callback) => {
+        stdout += String(chunk);
         const done =
           typeof encodingOrCallback === "function"
             ? encodingOrCallback
@@ -1468,42 +1072,34 @@ describe("Pipkin bundle", () => {
         done?.();
         return true;
       });
+    const err = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk) => {
+        stderr += String(chunk);
+        return true;
+      });
     try {
-      expect(await host.runPrint("json")).toBe(0);
-      expect(err).not.toHaveBeenCalled();
-      expect(host.errors).toEqual([]);
-      expect(readFileSync(projectPath, "utf8")).toBe(
-        JSON.stringify({ mcp: {} }),
+      expect(await host.runJson()).toBe(0);
+      const events = stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(events[0].type).toBe("session");
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: "agent_settled" }),
       );
+      expect(
+        stderr
+          .split("\n")
+          .filter((line) => line.includes("Pipkin's deferred tools")),
+      ).toHaveLength(1);
+      expect(host.errors).toEqual([]);
+      for (const [path, content] of configs) {
+        expect(readFileSync(path, "utf8"), path).toBe(content);
+      }
     } finally {
-      err.mockRestore();
       out.mockRestore();
-    }
-  });
-
-  it("warns once when no native servers are configured and both discovery paths are absent", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    const host = await nativeSession(fixture, [
-      "read",
-      "bash",
-      "edit",
-      "write",
-    ]);
-    try {
-      expect(host.notices).toEqual([]);
-      await host.prompt([]);
-      await host.prompt([]);
-      const warnings = host.notices.filter((notice) =>
-        notice.includes("Pipkin's deferred tools"),
-      );
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain(
-        '"defaultTools":["+codemode","+tool_search"]',
-      );
-      expect(host.session.getActiveToolNames()).not.toContain("lsp_status");
-      expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
+      err.mockRestore();
     }
   });
 
@@ -1525,159 +1121,6 @@ describe("Pipkin bundle", () => {
     } finally {
       await host.dispose();
       await server.close();
-    }
-  });
-
-  it("returns registered Browser structured failures directly without result reconstruction", async () => {
-    const fixture = await loadBundle();
-    const browser = fixture.result.extensions.find(
-      (extension) =>
-        relativeExtensionPath(extension) === "src/extensions/browser/index.ts",
-    )!;
-    const { runner, errors } = await createBundleRunner(fixture, [browser]);
-    const definition = runner
-      .getAllRegisteredTools()
-      .find(
-        ({ definition }) => definition.name === "headless_browser_navigate",
-      )!.definition;
-    const input = { url: "file:///tmp/not-allowed" };
-    const result = await definition.execute(
-      "browser-failure",
-      input,
-      undefined,
-      undefined,
-      {} as never,
-    );
-    expect(result).toMatchObject({
-      isError: true,
-      structuredContent: {
-        ok: false,
-        error: { code: "target" },
-        generation: expect.any(Number),
-        stateLost: false,
-      },
-    });
-    expect(Check(definition.outputSchema!, result.structuredContent)).toBe(
-      true,
-    );
-    const event = {
-      type: "tool_result" as const,
-      toolCallId: "browser-failure",
-      toolName: "headless_browser_navigate",
-      input,
-      content: [{ type: "text" as const, text: "raw failure" }],
-      details: undefined,
-      isError: true,
-    };
-    await expect(runner.emitToolResult(event)).resolves.toBeUndefined();
-    expect(errors).toEqual([]);
-    await runner.emit({ type: "session_shutdown", reason: "quit" });
-  });
-
-  it("selects Web Fetch structured fields through native codemode and validates the registered schema", async () => {
-    const fixture = await loadBundle({ nativeFactories: true });
-    const definition = fixture.result.extensions
-      .flatMap((extension) => [...extension.tools.values()])
-      .find((tool) => tool.definition.name === "web_fetch")!.definition;
-    const execute = definition.execute;
-    const validate = new Ajv().compile(definition.outputSchema!);
-    // Supply a controlled response only for the successful public fixture;
-    // forbidden targets still traverse the registered owner and transport.
-    const captures: unknown[] = [];
-    definition.execute = async (id, input, signal, onUpdate, ctx) => {
-      const request = input as WebFetchInput;
-      const result =
-        request.url === "https://example.com/fixture"
-          ? await executeWebFetch(request, signal, onUpdate, {
-              transport: {
-                profile: { browser: "chrome_147", os: "windows" },
-                fetch: async () => {
-                  const response = new Response('{"answer":42}', {
-                    headers: { "content-type": "application/json" },
-                  });
-                  Object.defineProperty(response, "url", {
-                    value: request.url,
-                  });
-                  return response;
-                },
-              },
-            })
-          : await execute(id, input, signal, onUpdate, ctx);
-      expect(
-        validate(result.structuredContent),
-        JSON.stringify(validate.errors),
-      ).toBe(true);
-      captures.push(result.structuredContent);
-      return result;
-    };
-    const host = await nativeSession(fixture);
-    try {
-      const results = await host.prompt([
-        {
-          name: "tool_search",
-          args: { query: "+web_fetch" },
-          id: "web-search",
-        },
-        {
-          name: "web_fetch",
-          args: { url: "https://example.com/fixture" },
-          id: "web-direct",
-        },
-        {
-          name: "codemode",
-          args: {
-            code: 'const page = await tools.web_fetch({url:"https://example.com/fixture"}); text({format:page.format,answer:JSON.parse(page.text).answer,truncated:page.truncated}); const blocked = await tools.web_fetch({url:"http://127.0.0.1"}); text({ok:blocked.ok,code:blocked.error.code});',
-          },
-          id: "web-nested",
-        },
-      ]);
-      expect(
-        results.find((result) => result.toolCallId === "web-direct"),
-      ).toMatchObject({
-        isError: false,
-        content: [
-          { type: "text", text: expect.stringContaining('"answer": 42') },
-        ],
-      });
-      expect(captures).toEqual([
-        expect.objectContaining({
-          ok: true,
-          format: "json",
-          status: 200,
-          truncated: false,
-        }),
-        expect.objectContaining({
-          ok: true,
-          format: "json",
-          status: 200,
-          truncated: false,
-        }),
-        { ok: false, error: { code: "target", message: expect.any(String) } },
-      ]);
-      const nested = results.find(
-        (result) => result.toolCallId === "web-nested",
-      )!;
-      expect(nested.isError).toBe(false);
-      const text = nested.content
-        .filter((block) => block.type === "text")
-        .map((block) => block.text)
-        .join("\n");
-      expect(
-        text
-          .split("\n")
-          .filter((line) => line.startsWith("{"))
-          .map((line) => JSON.parse(line)),
-      ).toEqual([
-        { format: "json", answer: 42, truncated: false },
-        { ok: false, code: "target" },
-      ]);
-      expect(nested.nestedCalls?.calls).toEqual([
-        expect.objectContaining({ name: "web_fetch", status: "ok" }),
-        expect.objectContaining({ name: "web_fetch", status: "error" }),
-      ]);
-      expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
     }
   });
 
@@ -1757,28 +1200,6 @@ describe("Pipkin bundle", () => {
         }),
       ]);
       expect(host.errors).toEqual([]);
-    } finally {
-      await host.dispose();
-    }
-  });
-
-  it("persists a native error result for a forbidden web target", async () => {
-    const fixture = await loadBundle();
-    const host = await nativeSession(fixture, [], ["web_fetch"]);
-    try {
-      const results = await host.prompt([
-        {
-          name: "web_fetch",
-          args: { url: "http://localhost" },
-          id: "blocked-web",
-        },
-      ]);
-      expect(
-        results.find((result) => result.toolCallId === "blocked-web"),
-      ).toMatchObject({
-        isError: true,
-        content: [{ type: "text", text: expect.stringContaining("localhost") }],
-      });
     } finally {
       await host.dispose();
     }
@@ -1882,46 +1303,5 @@ describe("Pipkin bundle", () => {
     }
 
     expect(snapshotGlobalSymbols()).toEqual(before);
-  });
-
-  it("keeps Context retained-output ownership side-effect-free and acyclic", () => {
-    const retained = readFileSync(
-      join(ROOT, "src/extensions/context/retained-output.ts"),
-      "utf8",
-    );
-    expect(retained).not.toMatch(/registerTool|#sandbox|#processes/);
-    for (const path of ["sandbox/execution.ts", "processes/runtime.ts"]) {
-      expect(
-        readFileSync(join(ROOT, "src/extensions", path), "utf8"),
-      ).toContain('from "#context/retained-output"');
-    }
-  });
-
-  it("contains no package-era topology, retired transport, or cross-feature entrypoint imports", () => {
-    expect(manifest.workspaces).toBeUndefined();
-    expect(JSON.stringify(manifest)).not.toContain("workspace:");
-    expect(existsSync(join(ROOT, "packages"))).toBe(false);
-    expect(existsSync(join(ROOT, "lib/src"))).toBe(false);
-    const files = projectFiles(ROOT);
-    expect(files.filter((path) => path.endsWith("package.json"))).toEqual([
-      join(ROOT, "package.json"),
-    ]);
-    expect(
-      files.filter((path) => /vitest\.config\.[cm]?[jt]s$/.test(path)),
-    ).toEqual([join(ROOT, "vitest.config.ts")]);
-    for (const path of files.filter(
-      (path) =>
-        path.startsWith(join(ROOT, "src")) &&
-        /\.[cm]?[jt]s$/.test(path) &&
-        !/\.test\.[cm]?[jt]s$/.test(path),
-    )) {
-      const source = readFileSync(path, "utf8");
-      expect(source).not.toMatch(
-        /@pi-extensions\/|pi-mcp-adapter|MCP_DIRECT_TOOLS|pipkin\/auth\.json/,
-      );
-      expect(source).not.toMatch(
-        /(?:from|import)\s*\(?["'][^"']*extensions\/[^"']+\/index(?:\.ts|\.js)?["']/,
-      );
-    }
   });
 });

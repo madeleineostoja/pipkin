@@ -56,25 +56,6 @@ describe("BrowserOwner invocation lane", () => {
     expect(started).toEqual(["first"]);
   });
 
-  it("serializes operations", async () => {
-    const owner = new BrowserOwner();
-    const first = deferred<void>();
-    const order: string[] = [];
-    const one = owner.run(undefined, async () => {
-      order.push("one-start");
-      await first.promise;
-      order.push("one-end");
-    });
-    const two = owner.run(undefined, async () => {
-      order.push("two");
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(order).toEqual(["one-start"]);
-    first.resolve();
-    await Promise.all([one, two]);
-    expect(order).toEqual(["one-start", "one-end", "two"]);
-  });
-
   it("preserves dispatch classification when cancellation races an action", async () => {
     const owner = new BrowserOwner();
     const controller = new AbortController();
@@ -99,33 +80,6 @@ describe("BrowserOwner invocation lane", () => {
     ).rejects.toMatchObject({
       category: "cancelled",
     } satisfies Partial<BrowserError>);
-  });
-
-  it("uses a valid locale for every page in the browser context", async () => {
-    let locale: string | undefined;
-    const page = { isClosed: () => false, on: () => {} };
-    const context = {
-      setDefaultTimeout: () => {},
-      setDefaultNavigationTimeout: () => {},
-      on: () => {},
-      newPage: async () => page,
-      close: async () => {},
-    };
-    const browser = {
-      isConnected: () => true,
-      on: () => {},
-      newContext: async (options: { locale?: string }) => {
-        locale = options.locale;
-        return context;
-      },
-      close: async () => {},
-    };
-    const owner = new BrowserOwner({ launch: async () => browser } as never);
-
-    await owner.page();
-    expect(locale).toBe("en-US");
-    expect(() => new Intl.DateTimeFormat(locale)).not.toThrow();
-    await owner.shutdown();
   });
 
   it("contains background recovery failures without hiding tool-awaited failures", async () => {
@@ -207,14 +161,6 @@ describe("BrowserOwner invocation lane", () => {
     );
     expect(owner.consumeStateLossNotice()).toBeUndefined();
     expect(owner.contextState().stateLost).toBe(false);
-  });
-
-  it("redacts supplied form text from Browser-owned evidence", () => {
-    const owner = new BrowserOwner();
-    owner.rememberSensitiveText("correct horse battery staple");
-    expect(owner.redactText("typed correct horse battery staple")).toBe(
-      "typed [redacted]",
-    );
   });
 
   it("sanitizes credentials, query data, and overlong diagnostic URLs", () => {

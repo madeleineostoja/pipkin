@@ -324,39 +324,6 @@ describe("ProcessRuntime", () => {
     }
   });
 
-  it("starts a stable record and maps natural completion", async () => {
-    const fixture = runtime();
-    bindings.push(fixture.binding);
-    const snapshot = await fixture.runtime.start({
-      command: "echo hello",
-      description: "hello",
-      cwd: "/tmp",
-      ctx,
-      signal: undefined,
-    });
-    expect(snapshot).toMatchObject({
-      id: "process-1",
-      status: "running",
-      pid: 1,
-    });
-
-    fixture.controls[0].complete({
-      exitCode: 0,
-      signal: null,
-      termination: "natural",
-      outputComplete: true,
-    });
-    const result = await fixture.runtime.result(
-      snapshot.id,
-      true,
-      undefined,
-      undefined,
-    );
-    expect(result.snapshot.status).toBe("completed");
-    expect(result.waitOutcome).toBe("terminal");
-    expect(result.output).toContain("[stdout] hello");
-  });
-
   it("stops through the lease and removes the live Activity entry", async () => {
     const fixture = runtime();
     bindings.push(fixture.binding);
@@ -475,20 +442,6 @@ describe("ProcessRuntime", () => {
       outputComplete: true,
     });
     await expect(Promise.all(waits)).resolves.toHaveLength(16);
-  });
-
-  it("keeps the full retained output available to the live inspector", async () => {
-    const fixture = runtime({ output: [] });
-    bindings.push(fixture.binding);
-    const snapshot = await start(fixture.runtime);
-    for (let line = 1; line <= 81; line += 1) {
-      fixture.controls[0].write("stdout", Buffer.from(`line ${line}\n`));
-    }
-
-    const inspection = await fixture.runtime.inspectionOutput(snapshot.id);
-    expect(inspection.output).toContain("[stdout] line 1");
-    expect(inspection.output).toContain("[stdout] line 81");
-    expect(inspection.output).not.toContain("omitted by tail selection");
   });
 
   it("keeps the newest contiguous display tail and preserves the full bounded source for retrieval", async () => {

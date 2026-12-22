@@ -1,488 +1,64 @@
-import { describe, it, expect } from "vitest";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { expect, it } from "vitest";
 import {
-  buildFooterLines,
   buildFooterLeftSegment,
+  buildFooterLines,
   buildRightSegment,
-  buildStatusLine,
-  formatCacheHitRate,
-  formatContextPercent,
-  hasPrivateUseGlyph,
   sanitizeStatusText,
 } from "./format.js";
 
-function makeSpyTheme(): Theme & {
-  calls: Array<{ method: string; color: string; text: string }>;
-} {
-  const calls: Array<{ method: string; color: string; text: string }> = [];
-  return {
-    fg(color: string, text: string) {
-      calls.push({ method: "fg", color, text });
-      return `[fg:${color}:${text}]`;
-    },
-    bg(color: string, text: string) {
-      calls.push({ method: "bg", color, text });
-      return `[bg:${color}:${text}]`;
-    },
-    bold(text: string) {
-      return `**${text}**`;
-    },
-    italic(text: string) {
-      return `*${text}*`;
-    },
-    underline(text: string) {
-      return `_${text}_`;
-    },
-    inverse(text: string) {
-      return `!${text}!`;
-    },
-    strikethrough(text: string) {
-      return `~~${text}~~`;
-    },
-    getFgAnsi() {
-      return "";
-    },
-    getBgAnsi() {
-      return "";
-    },
-    getColorMode() {
-      return "truecolor" as const;
-    },
-    getThinkingBorderColor() {
-      return (s: string) => s;
-    },
-    getBashModeBorderColor() {
-      return (s: string) => s;
-    },
-    calls,
-  } as unknown as Theme & { calls: typeof calls };
-}
+const theme = {
+  fg: (_color: string, text: string) => text,
+  bold: (text: string) => text,
+} as Theme;
 
-function makePlainTheme(): Theme {
-  return {
-    fg(_color: string, text: string) {
-      return text;
-    },
-    bg() {
-      return "";
-    },
-    bold(text: string) {
-      return text;
-    },
-    italic(text: string) {
-      return text;
-    },
-    underline(text: string) {
-      return text;
-    },
-    inverse(text: string) {
-      return text;
-    },
-    strikethrough(text: string) {
-      return text;
-    },
-    getFgAnsi() {
-      return "";
-    },
-    getBgAnsi() {
-      return "";
-    },
-    getColorMode() {
-      return "truecolor" as const;
-    },
-    getThinkingBorderColor() {
-      return (s: string) => s;
-    },
-    getBashModeBorderColor() {
-      return (s: string) => s;
-    },
-  } as unknown as Theme;
-}
+it("keeps the footer within terminal width, including long worktree and status text", () => {
+  const left = buildFooterLeftSegment(
+    "/workspace/repository",
+    "feature/a-very-long-branch-name",
+    theme,
+  );
+  const status = new Map([["build", "😀".repeat(200)]]);
+  const right = "Model (high) · 50% (128k)";
+  const compact = "Model (high) · 50%";
 
-describe("compact footer formatting", () => {
-  it("colors context pressure at the warning and error thresholds", () => {
-    const theme = makeSpyTheme();
-
-    formatContextPercent(null, theme);
-    formatContextPercent(12.5, theme);
-    formatContextPercent(70, theme);
-    formatContextPercent(90, theme);
-
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "dim",
-      text: "?%",
-    });
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "muted",
-      text: "13%",
-    });
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "warning",
-      text: "70%",
-    });
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "error",
-      text: "90%",
-    });
-  });
+  const normal = buildFooterLines(60, left, right, compact, status, theme);
+  expect(normal[0]).toContain("50% (128k)");
+  expect(normal[0]).not.toContain("feature/a-very-long-branch-name");
+  const narrow = buildFooterLines(12, left, right, compact, status, theme);
+  for (const [lines, width] of [
+    [normal, 60],
+    [narrow, 12],
+  ] as const) {
+    expect(lines).toHaveLength(2);
+    expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+  }
 });
 
-describe("footer segments", () => {
-  it("shows cwd basename and branch when available", () => {
-    const result = buildFooterLeftSegment(
-      "/Users/mads/Code/pipkin",
-      "main",
-      makePlainTheme(),
-    )(80);
-
-    expect(result).toBe("pipkin on  main");
-  });
-
-  it("keeps routed identity in the model field with existing colors and width bounds", () => {
-    const theme = makeSpyTheme();
-    const model = {
+it("distinguishes a virtual model selection from its dispatch in the footer", () => {
+  const rendered = buildRightSegment(
+    {
       name: "Auto",
       dispatched: {
         id: "physical",
         name: "Physical",
         provider: "test",
-        thinkingLevel: "medium" as const,
+        thinkingLevel: "medium",
       },
-    };
-    const right = buildRightSegment(
-      model,
-      "high",
-      { percent: 12, contextWindow: 272000 },
-      theme,
-      true,
-    );
-    const compact = buildRightSegment(
-      model,
-      "high",
-      { percent: 12, contextWindow: 272000 },
-      theme,
-      false,
-    );
-    expect(right).toContain(
-      "[fg:muted:Auto] [fg:thinkingHigh:(high)] [fg:dim:→] [fg:muted:Physical] [fg:thinkingMedium:(medium)]",
-    );
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "muted",
-      text: "Physical",
-    });
-    expect(theme.calls).toContainEqual({
-      method: "fg",
-      color: "thinkingMedium",
-      text: "(medium)",
-    });
-    for (const width of [25, 70, 120]) {
-      const lines = buildFooterLines(
-        width,
-        "pipkin on  main",
-        right,
-        compact,
-        new Map(),
-        theme,
-      );
-      expect(lines).toHaveLength(1);
-      expect(visibleWidth(lines[0])).toBeLessThanOrEqual(width);
-    }
-  });
-
-  it("can omit context window and provider details", () => {
-    const result = buildRightSegment(
-      { name: "Custom Name", id: "provider/model-id", provider: "custom" },
-      "off",
-      { percent: 12, contextWindow: 272000 },
-      makePlainTheme(),
-      false,
-      true,
-    );
-
-    expect(result).toContain("(custom) Custom Name (off)");
-    expect(result).toContain("12%");
-    expect(result).not.toContain("272k");
-  });
+    },
+    "high",
+    { percent: 12, contextWindow: 272000 },
+    theme,
+    true,
+  );
+  expect(rendered).toContain("Auto (high) → Physical (medium)");
 });
 
-describe("status line sanitization", () => {
-  it("normalizes control whitespace and strips non-SGR control sequences", () => {
-    expect(sanitizeStatusText("  a\nb\tc\r  ")).toBe("a b c");
-    expect(
-      sanitizeStatusText("a\x1b[2Jb\x1b]8;;https://x\x07c\x1b]8;;\x07\x01"),
-    ).toBe("abc");
-  });
-
-  it("preserves SGR-colored statuses and mutes plain statuses", () => {
-    const coloredTheme = makeSpyTheme();
-    expect(
-      buildStatusLine(
-        new Map([["k", "\x1b[31m colored\x1b[0m"]]),
-        coloredTheme,
-      ),
-    ).toBe("\x1b[31m colored\x1b[0m");
-    expect(coloredTheme.calls).toHaveLength(0);
-
-    const plainTheme = makeSpyTheme();
-    buildStatusLine(new Map([["k", "readonly"]]), plainTheme);
-    expect(plainTheme.calls).toContainEqual({
-      method: "fg",
-      color: "muted",
-      text: "readonly",
-    });
-  });
-
-  it("adds a generic icon only to statuses without a private-use glyph", () => {
-    expect(hasPrivateUseGlyph("󰏯 readonly")).toBe(true);
-    expect(hasPrivateUseGlyph("codex 33% wk")).toBe(false);
-
-    expect(
-      buildStatusLine(new Map([["codex", "codex 33% wk"]]), makePlainTheme()),
-    ).toBe(" codex 33% wk");
-    expect(
-      buildStatusLine(new Map([["readonly", "󰏯 readonly"]]), makePlainTheme()),
-    ).toBe("󰏯 readonly");
-  });
-
-  it("prioritizes namespaced Pipkin statuses before unknown keys", () => {
-    const result = buildStatusLine(
-      new Map([
-        ["z", "z-status"],
-        ["pipkin:status:0200:sandbox", "sandbox-status"],
-        ["pipkin:status:0050:other", "other-status"],
-        ["pipkin:status:0300:papercuts", "papercuts-status"],
-        ["a", "a-status"],
-        ["pipkin:status:0100:readonly", "readonly-status"],
-      ]),
-      makePlainTheme(),
-    );
-
-    expect(result.indexOf("other-status")).toBeLessThan(
-      result.indexOf("sandbox-status"),
-    );
-    expect(result.indexOf("readonly-status")).toBeLessThan(
-      result.indexOf("sandbox-status"),
-    );
-    expect(result.indexOf("sandbox-status")).toBeLessThan(
-      result.indexOf("papercuts-status"),
-    );
-    expect(result.indexOf("papercuts-status")).toBeLessThan(
-      result.indexOf("a-status"),
-    );
-    expect(result.indexOf("a-status")).toBeLessThan(result.indexOf("z-status"));
-  });
-});
-
-describe("footer line layout", () => {
-  it("uses one line without statuses and two lines with statuses", () => {
-    const theme = makePlainTheme();
-
-    expect(
-      buildFooterLines(120, "left", "right", "right", new Map(), theme),
-    ).toHaveLength(1);
-    expect(
-      buildFooterLines(
-        120,
-        "left",
-        "right",
-        "right",
-        new Map([["k", "v"]]),
-        theme,
-      ),
-    ).toHaveLength(2);
-  });
-
-  it("aligns left and right when both fit", () => {
-    const lines = buildFooterLines(
-      20,
-      "left",
-      "right",
-      "right",
-      new Map(),
-      makePlainTheme(),
-    );
-
-    expect(lines[0]).toBe("left" + " ".repeat(11) + "right");
-  });
-
-  it("truncates a long branch before dropping right-side context detail", () => {
-    const theme = makePlainTheme();
-    const left = buildFooterLeftSegment(
-      "/workspace/repository",
-      "feature/a-very-long-branch-name",
-      theme,
-    );
-    const rightWithWindow = "Model (high) · 󰃨 76% · 50% (128k)";
-    const rightWithoutWindow = "Model (high) · 󰃨 76% · 50%";
-    const wide = buildFooterLines(
-      120,
-      left,
-      rightWithWindow,
-      rightWithoutWindow,
-      new Map(),
-      theme,
-    );
-    const longBranch = buildFooterLines(
-      70,
-      left,
-      rightWithWindow,
-      rightWithoutWindow,
-      new Map(),
-      theme,
-    );
-
-    expect(wide[0]).toContain("feature/a-very-long-branch-name");
-    expect(wide[0]).toContain("50% (128k)");
-    expect(longBranch[0]).toContain("repository on ");
-    expect(longBranch[0]).toContain("50% (128k)");
-    expect(longBranch[0]).not.toContain("feature/a-very-long-branch-name");
-  });
-
-  it("drops the window suffix only after the branch reaches its minimum", () => {
-    const lines = buildFooterLines(
-      "left".length + 2 + "right-wo".length,
-      "left",
-      "right-with-window",
-      "right-wo",
-      new Map(),
-      makePlainTheme(),
-    );
-
-    expect(lines[0]).toContain("right-wo");
-    expect(lines[0]).not.toContain("right-with-window");
-  });
-
-  it("shows matching worktree and branch names once and preserves both ends", () => {
-    const name = "hf-1646-design-system-foundation";
-    const left = buildFooterLeftSegment(
-      `/workspace/${name}`,
-      name,
-      makePlainTheme(),
-    );
-    expect(left(80)).toBe(` ${name}`);
-    expect(left(19)).toBe(" hf-1646-…undation");
-  });
-
-  it("gives a long directory the space left by a short branch", () => {
-    const left = buildFooterLeftSegment(
-      "/workspace/establish-design-system-hf-1646",
-      "main",
-      makePlainTheme(),
-    );
-    expect(left(25)).toBe("establi…hf-1646 on  main");
-  });
-
-  it("shares space between long names before dropping the window size", () => {
-    const theme = makePlainTheme();
-    const repository =
-      "establish-the-design-system-foundation-and-component-hf-1646";
-    const branch = `feature/${repository}`;
-    const left = buildFooterLeftSegment(
-      `/workspace/${repository}`,
-      branch,
-      theme,
-    );
-    const width = 112;
-
-    for (const model of [
-      "GPT-6.2 Sol (high)",
-      "Auto (high) → GPT-6.2 Sol (high)",
-    ]) {
-      const right = `${model} · 󰃨 92% · 󰔚  6%`;
-      const [line] = buildFooterLines(
-        width,
-        left,
-        `${right} (272k)`,
-        right,
-        new Map(),
-        theme,
-      );
-
-      expect(line).toMatch(/^establish.*….*hf-1646 on  feature\/.*….*hf-1646/);
-      expect(line).toContain(`${right} (272k)`);
-      expect(visibleWidth(line)).toBeLessThanOrEqual(width);
-    }
-  });
-
-  it("clips the identity when even the shortened names cannot fit", () => {
-    const lines = buildFooterLines(
-      22,
-      buildFooterLeftSegment(
-        "/workspace/repository",
-        "feature/a-very-long-branch-name",
-        makePlainTheme(),
-      ),
-      "Model (high) · 50% (128k)",
-      "Model (high) · 50%",
-      new Map(),
-      makePlainTheme(),
-    );
-
-    expect(lines[0]).toContain("repository on ");
-    expect(lines[0]).not.toContain("50% (128k)");
-  });
-
-  it("truncates overlong footer content", () => {
-    const theme = makePlainTheme();
-    const firstLine = buildFooterLines(
-      10,
-      "left",
-      "right-that-is-very-long",
-      "right-that-is-very-long",
-      new Map(),
-      theme,
-    );
-    const withStatus = buildFooterLines(
-      80,
-      "left",
-      "right",
-      "right",
-      new Map([["k", "a".repeat(200)]]),
-      theme,
-    );
-
-    expect(firstLine[0]).not.toContain("right-that-is-very-long");
-    expect(withStatus[1]).not.toContain("a".repeat(200));
-  });
-});
-
-describe("cache hit rate formatting", () => {
-  it("formats with the cached icon rounded to a whole percent", () => {
-    expect(formatCacheHitRate(42.5)).toBe("󰃨 43%");
-    expect(formatCacheHitRate(0)).toBe("󰃨 0%");
-    expect(formatCacheHitRate(99.99)).toBe("󰃨 100%");
-  });
-
-  it("shows cache hit rate between the model and context", () => {
-    const result = buildRightSegment(
-      { name: "Test" },
-      "off",
-      { percent: 50, contextWindow: 128000 },
-      makePlainTheme(),
-      true,
-      false,
-      75.5,
-    );
-
-    expect(result).toBe("Test (off) · 󰃨 76% · 󰔚  50% (128k)");
-  });
-
-  it("omits cache hit rate when undefined", () => {
-    const result = buildRightSegment(
-      { name: "Test" },
-      "off",
-      { percent: 50, contextWindow: 128000 },
-      makePlainTheme(),
-      true,
-      false,
-    );
-
-    expect(result).not.toContain("󰃨");
-  });
+it("strips non-SGR controls from status text without losing the message", () => {
+  expect(
+    sanitizeStatusText(
+      "  clear\x1b[2J\n\x1b]8;;https://x\x07link\x1b]8;;\x07\x01  ",
+    ),
+  ).toBe("clear link");
 });

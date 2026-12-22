@@ -4,16 +4,14 @@ import {
   ModelRuntime,
   SessionManager,
   SettingsManager,
-  type AgentSession,
-  type EventBus,
 } from "@earendil-works/pi-coding-agent";
 import { createFauxCore, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 
-export const MANAGED_TEST_PROVIDER = "managed-completion-test";
-export const MANAGED_TEST_MODEL = "managed-completion-model";
+const MANAGED_TEST_PROVIDER = "managed-completion-test";
+const MANAGED_TEST_MODEL = "managed-completion-model";
 export const MANAGED_TEST_CWD = "/managed-completion-workspace";
 
-export type FauxResponse = Parameters<
+type FauxResponse = Parameters<
   ReturnType<typeof createFauxCore>["setResponses"]
 >[0];
 type CreateSessionOptions = NonNullable<
@@ -26,8 +24,6 @@ export async function createManagedSessionHarness(
     extensionFactories?: ConstructorParameters<
       typeof DefaultResourceLoader
     >[0]["extensionFactories"];
-    eventBus?: EventBus;
-    projectTrusted?: boolean;
   } = {},
 ) {
   const faux = createFauxCore({
@@ -72,34 +68,16 @@ export async function createManagedSessionHarness(
   if (!model) {
     throw new Error("Test model registration failed.");
   }
-  const modelRegistry = {
-    find: (provider: string, modelId: string) =>
-      provider === MANAGED_TEST_PROVIDER && modelId === MANAGED_TEST_MODEL
-        ? model
-        : undefined,
-  };
-  const settingsManager = SettingsManager.inMemory(
-    {
-      compaction: { enabled: false },
-      retry: { enabled: false },
-    },
-    { projectTrusted: harnessOptions.projectTrusted },
-  );
-  const sessions: AgentSession[] = [];
-  const eventBuses: EventBus[] = [];
+  const settingsManager = SettingsManager.inMemory({
+    compaction: { enabled: false },
+    retry: { enabled: false },
+  });
   const createSession = async (options: CreateSessionOptions = {}) => {
     const cwd = options.cwd ?? MANAGED_TEST_CWD;
-    const eventBus =
-      harnessOptions.eventBus ??
-      (options.resourceLoader as { eventBus?: EventBus } | undefined)?.eventBus;
-    if (eventBus) {
-      eventBuses.push(eventBus);
-    }
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir: cwd,
       settingsManager,
-      eventBus,
       extensionFactories: harnessOptions.extensionFactories,
       noExtensions: true,
       noSkills: true,
@@ -118,27 +96,7 @@ export async function createManagedSessionHarness(
       sessionManager: options.sessionManager ?? SessionManager.inMemory(cwd),
       noTools: "builtin",
     });
-    sessions.push(created.session);
     return { session: created.session };
   };
-  return {
-    createSession,
-    eventBuses,
-    faux,
-    model,
-    modelRegistry,
-    modelRuntime,
-    sessions,
-  };
-}
-
-export function managedSessionContext(harness: {
-  model: unknown;
-  modelRegistry: unknown;
-}) {
-  return {
-    cwd: MANAGED_TEST_CWD,
-    model: harness.model,
-    modelRegistry: harness.modelRegistry,
-  };
+  return { createSession, faux, model, modelRuntime };
 }

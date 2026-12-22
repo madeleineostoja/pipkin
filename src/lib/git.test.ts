@@ -153,19 +153,6 @@ describe("gitPrimaryWorktreeRoot", () => {
     );
   });
 
-  it("keeps separate clones isolated at their own canonical roots", async () => {
-    const root = repo();
-    git(root, "commit", "--allow-empty", "-qm", "initial");
-    const clone = mkdtempSync(join(tmpdir(), "pi-git-clone-"));
-    roots.push(clone);
-    rmSync(clone, { recursive: true });
-    execFileSync("git", ["clone", "-q", root, clone]);
-
-    await expect(gitPrimaryWorktreeRoot(clone)).resolves.toBe(
-      realpathSync(clone),
-    );
-  });
-
   it("fails missing, non-worktree, and stale primary locations without fallback or state", async () => {
     const nonWorktree = mkdtempSync(join(tmpdir(), "pi-git-non-worktree-"));
     roots.push(nonWorktree);

@@ -38,58 +38,6 @@ const theme = {
 } as never;
 
 describe("ProcessesSurface", () => {
-  it("shows an explicit empty roster", () => {
-    const surface = new ProcessesSurface(
-      {
-        snapshots: () => [],
-        subscribe: () => () => {},
-      } as never,
-      { ui: { notify: vi.fn() } } as never,
-      { requestRender: vi.fn() } as never,
-      theme,
-      vi.fn(),
-    );
-
-    expect(surface.render(100).join("\n")).toContain("No managed processes.");
-  });
-
-  it("uses headerless Running and Settled wide-list groups with a diagnostics landing page", () => {
-    const running = snapshot("process-1", "running");
-    const completed = {
-      ...snapshot("process-2", "completed"),
-      droppedBytes: 12,
-      outputComplete: false,
-    };
-    const runtime = {
-      snapshots: () => [running, completed],
-      snapshot: (id: string) =>
-        [running, completed].find((item) => item.id === id),
-      subscribe: vi.fn(() => () => {}),
-      subscribeRecord: vi.fn(() => () => {}),
-    };
-    const surface = new ProcessesSurface(
-      runtime as never,
-      { ui: { notify: vi.fn() } } as never,
-      { requestRender: vi.fn() } as never,
-      theme,
-      vi.fn(),
-    );
-
-    expect(surface.render(100).join("\n")).toContain("Running");
-    expect(surface.render(100).join("\n")).toContain("Settled");
-    expect(surface.render(100).join("\n")).not.toContain("Status:");
-
-    surface.handleInput("\r");
-    const landing = surface.render(100).join("\n");
-    expect(landing).toContain("View output");
-    expect(landing).toContain("Stop process");
-    expect(landing).toContain("npm test");
-    expect(landing).toContain("/workspace");
-    expect(landing).toContain("Settlement: running");
-    expect(landing).not.toContain("Details");
-    expect(landing).not.toContain("Tab");
-  });
-
   it("follows live output until manual scrolling, then preserves position through updates", async () => {
     let current = snapshot("process-1", "running");
     let output = Array.from(

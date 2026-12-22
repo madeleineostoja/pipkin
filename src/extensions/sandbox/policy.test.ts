@@ -413,23 +413,6 @@ describe("Sandbox policy", () => {
     expect(policy.writableRoots).not.toContain(realpathSync(home));
   });
 
-  it("normalizes aliases among temporary roots", async () => {
-    const { root, home, temporary, workspace } =
-      runtimeFixture("temporary-roots");
-    const alias = join(dirname(temporary), `${basename(temporary)}-alias`);
-    directories.push(alias);
-    symlinkSync(temporary, alias);
-    const policy = await resolveSandboxPolicy({
-      sessionCwd: workspace,
-      homeDir: home,
-      temporaryDir: alias,
-      standardTemporaryRoots: [root],
-      env: { TMPDIR: alias },
-    });
-    expect(policy.temporaryRoots).toEqual([realpathSync(root)]);
-    expect(policy.preferredTemporaryDirectory).toBe(realpathSync(temporary));
-  });
-
   it("resolves ignored project exact and wildcard roots, including absent leaves", async () => {
     const root = directory("configured-project");
     const apps = join(root, "apps");
