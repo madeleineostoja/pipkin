@@ -7,7 +7,10 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createGitWorktrees } from "#test/git-worktrees";
-import { createManagedSessionHarness } from "#test/managed-session";
+import {
+  createManagedSessionHarness,
+  useLocalFixtureExecution,
+} from "#test/managed-session";
 import context from "../../src/extensions/context/index.ts";
 import history from "../../src/extensions/history/index.ts";
 import processes from "../../src/extensions/processes/index.ts";
@@ -49,6 +52,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
   try {
     const bindOptions = { mode: "print" as const, shutdownHandler: () => {} };
     await parent.bindExtensions(bindOptions);
+    await useLocalFixtureExecution(parent);
     await parent.prompt("Check unrelated evidence first.");
     const body = parent.messages
       .flatMap((message) =>
@@ -100,6 +104,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
     });
     try {
       await investigation.bindExtensions(bindOptions);
+      await useLocalFixtureExecution(investigation);
       await investigation.prompt("Check the review proof.");
       expect(investigation.messages).toEqual(
         expect.arrayContaining([
