@@ -1,14 +1,14 @@
 import { createHarness, describeEval } from "vitest-evals";
-import { expect } from "vitest";
+import { expect, inject } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
 import { runAgent, settings, type Activity } from "./agent";
 import { isolated, type Scenario } from "./workspace";
-import { retrieve, seed, type historyCases } from "./history";
+import { seed } from "./history";
 
-const directory = resolve("tmp/evals", new Date().toISOString());
+const { directory, repetitions } = inject("evalOptions");
 console.info("Eval reports:", directory);
 const revision = execFileSync("git", ["rev-parse", "HEAD"], {
   encoding: "utf8",
@@ -16,10 +16,6 @@ const revision = execFileSync("git", ["rev-parse", "HEAD"], {
 const dirty = !!execFileSync("git", ["status", "--porcelain"], {
   encoding: "utf8",
 }).trim();
-const repetitions = Number(process.env.EVAL_REPEAT ?? 1);
-if (!Number.isSafeInteger(repetitions) || repetitions < 1) {
-  throw new Error("Invalid EVAL_REPEAT");
-}
 export function save(id: string, report: object) {
   mkdirSync(directory, { recursive: true });
   const path = resolve(directory, id + ".json");
@@ -92,24 +88,10 @@ export function suite(name: string, cases: Scenario[]) {
     for (const scenario of cases) {
       for (let n = 1; n <= repetitions; n++) {
         const id = scenario.id + "-" + n;
-        if ("query" in scenario) {
-          it(id + " retrieval", async () => {
-            const metrics = await isolated(scenario.files, async (w) => {
-              seed(w);
-              return retrieve(w, scenario as (typeof historyCases)[number]);
-            });
-            save(id + "-retrieval", metrics);
-            if (scenario.id === "exact") {
-              expect(metrics.available.length).toBeGreaterThan(0);
-            }
-          });
-        }
-        if (process.env.EVAL_RETRIEVAL_ONLY !== "1") {
-          it(id, async ({ run }) => {
-            const result = await run({ ...scenario, runId: id });
-            expect(result.output).toBe("pass");
-          });
-        }
+        it(id, async ({ run }) => {
+          const result = await run({ ...scenario, runId: id });
+          expect(result.output).toBe("pass");
+        });
       }
     }
   });

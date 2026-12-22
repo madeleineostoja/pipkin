@@ -2,14 +2,16 @@
 
 Use evals to compare what an agent accomplishes with the complete Pipkin bundle. They do not replace tests of tool correctness. Run from a clean checkout with Node 24+ and `npm ci`.
 
-| Command                                         | Purpose                                         |
-| ----------------------------------------------- | ----------------------------------------------- |
-| `npm run eval`                                  | All live cases, including retrieval probes      |
-| `npm run eval -- history`                       | History only                                    |
-| `EVAL_RETRIEVAL_ONLY=1 npm run eval -- history` | Local fixed queries; no model or authentication |
-| `EVAL_REPEAT=3 npm run eval -- history`         | Three fresh trials per case                     |
+| Command                              | Purpose                                                     |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `npm run eval`                       | All suites, including retrieval and isolation               |
+| `npm run eval -- history`            | History only                                                |
+| `npm run eval -- --retrieval-only`   | All local retrieval probes; no Pi login or hosted inference |
+| `npm run eval -- history --repeat 3` | Three fresh trials per case                                 |
 
-Live runs spend inference quota. Log into `openai-codex` with Pi first. The SDK uses the original Pi agent directory's `auth.json`, not a copy in the workspace. The default agent and independent grading request both use `gpt-6.3-astra` with medium thinking. Set `EVAL_MODEL` to select another available Codex model. Do not compare different models as retrieval variants. Ordinary tests, typechecking and hooks do not run evals.
+Live runs spend inference quota. Log in with Pi first. If Sandbox blocks Pi's settings or authentication locks, run the command in your own shell. The launcher reads Pi's global provider and model once per run. Override them with `--model <provider>/<model>`. The selected model's saved thinking level takes precedence over Pi's global default. If neither is set, Pi chooses its built-in default. The agent and its grader use the same model and effective thinking level. Use a built-in model with file-backed Pi authentication. The SDK uses the original Pi agent directory's `auth.json`, not a copy in the workspace.
+
+Omit the suite to apply flags to all suites, e.g. `npm run eval -- --repeat 3`. Each scenario runs once by default. Isolation checks and the grading control run once per invocation when included. `--retrieval-only` selects retrieval probes across all suites or within the named suites. Compare reports only when the model and effective thinking level match. Ordinary tests, typechecking and hooks do not run evals.
 
 ## Reading results
 
@@ -48,6 +50,6 @@ Run `npm run eval -- workflows`. Workflows use the same agent and grading settin
 
 ## Authoring
 
-Start from a user decision that might change with better evidence. Verify historical leads independently. Use small synthetic reconstructions and realistic distractors, never raw sessions. Keep expected facts outside the workspace and agent prompt. Add a scenario in `evals/`, use the existing suite and prefer observable outcomes over procedural requirements. The History examples distinguish useful uncertainty from fluent invention.
+Start from a user decision that might change with better evidence. Verify historical leads independently. Use small synthetic reconstructions and realistic distractors, never raw sessions. Keep expected facts outside the workspace and agent prompt. Use the existing suite where possible. The launcher discovers `evals/**/*.eval.ts` by filename: `<suite>.live.eval.ts` for model-backed cases, `<suite>.retrieval.eval.ts` for local retrieval probes and `<suite>.eval.ts` for other local checks. Prefer observable outcomes over procedural requirements. The History examples distinguish useful uncertainty from fluent invention.
 
 Each trial has a fresh Git root, temporary home and Pi directory, in-memory session and settings, explicit manifest loading and native discovery. A serial Vitest fork clears inherited variables before the session, keeping the executable search path and browser installation location but not host API keys. Use file-backed Pi authentication, not an environment token. Run `npm run eval -- isolation` for credential-free checks of these boundaries. No personal skills, project instructions, MCP configuration or extra extensions are loaded. The eval host restricts direct and nested calls, including file access, and disables codemode model access. This is for reviewed, trusted fixtures, not hostile code isolation. Do not add untrusted fixtures, personal history or arbitrary shell/network access.

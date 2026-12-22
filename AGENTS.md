@@ -52,6 +52,7 @@ Use `npm` from the repository root.
 - Format: `npm run format`
 - Check formatting: `npm run format:check`
 - Tests: `npm run test`
+- Behavioural evals: `npm run eval` (all suites) or `npm run eval -- <suite>`. Live cases spend inference quota. See [Behavioural evals](docs/evals.md) for prerequisites, flags and how to interpret reports.
 - Focused tests by path: `npm run test -- src/extensions/<feature>`
 - Focused tests by project: `npm run test -- --project <project>`
 

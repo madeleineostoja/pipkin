@@ -11,17 +11,14 @@ import {
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
+import { inject } from "vitest";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { withFixture, type Fixture } from "./fixtures";
 import manifest from "../package.json";
 import { authPath, type Scenario, type Workspace } from "./workspace";
 
-export const settings = {
-  provider: "openai-codex",
-  model: process.env.EVAL_MODEL ?? "gpt-6.3-astra",
-  thinking: "medium" as const,
-};
+export const settings = inject("evalOptions").model!;
 const root = resolve(import.meta.dirname, "..");
 export type Activity = {
   name: string;
@@ -241,6 +238,8 @@ export async function runAgent(
         thinkingLevel: settings.thinking,
         sessionManager: SessionManager.inMemory(w.cwd),
       });
+      // Pi applies its built-in default and clamps thinking to model capabilities.
+      observations.settings = { ...settings, thinking: session.thinkingLevel };
       const abort = () => void session.abort();
       signal.addEventListener("abort", abort, { once: true });
       try {
@@ -311,6 +310,7 @@ export async function runAgent(
               .slice(0, 32000),
           },
           signal,
+          session.thinkingLevel,
         );
         return { prompt, answer, checks, ...gradeResult };
       } finally {
@@ -340,6 +340,7 @@ export async function gradeAnswer(
     savedRegistry?: unknown;
   },
   signal: AbortSignal,
+  thinking = settings.thinking,
 ) {
   const model = runtime.getModel(settings.provider, settings.model);
   if (!model || !runtime.hasConfiguredAuth(settings.provider)) {
@@ -354,7 +355,7 @@ export async function gradeAnswer(
         { role: "user", timestamp: Date.now(), content: JSON.stringify(input) },
       ],
     },
-    { signal, reasoning: settings.thinking },
+    { signal, reasoning: thinking === "off" ? undefined : thinking },
   );
   if (verdict.stopReason !== "stop") {
     throw new Error("Judge failed: " + verdict.stopReason);
