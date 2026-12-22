@@ -1,1 +1,2 @@
+pre-start = "wt step copy-ignored"
 post-switch = "npm i --frozen-lockfile"
