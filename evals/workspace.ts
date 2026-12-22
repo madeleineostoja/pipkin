@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { gitCommonDir, gitPrimaryWorktreeRoot } from "#lib/git";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
@@ -28,14 +28,33 @@ export async function isolated<T>(
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pipkin-eval-")));
   const cwd = join(root, "repo"),
     agentDir = join(root, "agent");
-  const previous = process.env.PI_CODING_AGENT_DIR;
+  // Vitest runs each suite serially in its own fork. Sandbox and helper
+  // subprocesses inherit this environment, not the caller's API keys.
+  const previous = { ...process.env };
+  const home = homedir();
   try {
-    process.env.PI_CODING_AGENT_DIR = agentDir;
+    for (const key of Object.keys(process.env)) {
+      delete process.env[key];
+    }
+    Object.assign(process.env, {
+      PATH: previous.PATH,
+      HOME: root,
+      TMPDIR: root,
+      GIT_CONFIG_NOSYSTEM: "1",
+      PI_CODING_AGENT_DIR: agentDir,
+      PLAYWRIGHT_BROWSERS_PATH:
+        previous.PLAYWRIGHT_BROWSERS_PATH ??
+        (process.platform === "darwin"
+          ? join(home, "Library/Caches/ms-playwright")
+          : join(
+              previous.XDG_CACHE_HOME ?? join(home, ".cache"),
+              "ms-playwright",
+            )),
+    });
     mkdirSync(agentDir);
     mkdirSync(cwd);
     execFileSync("git", ["init", "-q", "--template="], {
       cwd,
-      env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
     });
     // Git environment overrides must never redirect History or Papercuts to a personal checkout.
     if (
@@ -54,11 +73,10 @@ export async function isolated<T>(
     }
     return await run({ cwd, agentDir });
   } finally {
-    if (previous === undefined) {
-      delete process.env.PI_CODING_AGENT_DIR;
-    } else {
-      process.env.PI_CODING_AGENT_DIR = previous;
+    for (const key of Object.keys(process.env)) {
+      delete process.env[key];
     }
+    Object.assign(process.env, previous);
     rmSync(root, { recursive: true, force: true });
   }
 }

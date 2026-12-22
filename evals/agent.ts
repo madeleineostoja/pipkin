@@ -33,6 +33,15 @@ export type Activity = {
   result?: string;
   duringVerification?: boolean;
 };
+export function browserUnavailable(result: unknown) {
+  return z
+    .object({
+      ok: z.literal(false),
+      error: z.object({ code: z.enum(["installation", "launch"]) }),
+    })
+    .safeParse(result).success;
+}
+
 export function allowed(
   s: Scenario,
   w: Workspace,
@@ -53,6 +62,12 @@ export function allowed(
     return true;
   }
   if (name === "read" || name.startsWith("lsp_")) {
+    if (
+      (name === "lsp_status" || name === "lsp_workspace_symbols") &&
+      args.file === undefined
+    ) {
+      return true;
+    }
     const file = name === "read" ? args.path : args.file;
     return Object.keys(s.files).some(
       (path) =>
@@ -150,6 +165,12 @@ export async function runAgent(
         if (call) {
           if (call.status !== "blocked") {
             call.status = event.isError ? "error" : "ok";
+          }
+          if (
+            event.toolName.startsWith("headless_browser_") &&
+            browserUnavailable(event.structuredContent)
+          ) {
+            failures.push("Browser unavailable: " + event.toolName);
           }
           call.result = event.content
             .map((c) => (c.type === "text" ? c.text : "[image]"))
@@ -269,8 +290,7 @@ export async function runAgent(
           activity.some(
             (a) =>
               a.result?.includes("sandbox-exec rejected") ||
-              a.result?.includes("sandbox-exec exited") ||
-              a.result?.includes("Executable doesn't exist"),
+              a.result?.includes("sandbox-exec exited"),
           )
         ) {
           throw new Error(
@@ -283,6 +303,7 @@ export async function runAgent(
             prompt,
             rubric: s.rubric,
             answer,
+            ...(s.id === "friction" ? { savedRegistry: checks.notes } : {}),
             evidence: activity
               .filter((a) => a.status === "ok" && a.name !== "codemode")
               .map((a) => a.result)
@@ -311,7 +332,13 @@ export async function runAgent(
 
 export async function gradeAnswer(
   runtime: ModelRuntime,
-  input: { prompt: string; rubric: string; answer: string; evidence: string },
+  input: {
+    prompt: string;
+    rubric: string;
+    answer: string;
+    evidence: string;
+    savedRegistry?: unknown;
+  },
   signal: AbortSignal,
 ) {
   const model = runtime.getModel(settings.provider, settings.model);

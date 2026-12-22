@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { allowed } from "./agent";
+import { execFileSync } from "node:child_process";
+import { allowed, browserUnavailable } from "./agent";
 import { isolated } from "./workspace";
 
 it("limits file, command, registry and network access to the current fixture", async () => {
@@ -14,6 +15,13 @@ it("limits file, command, registry and network access to the current fixture", a
         args,
         { url },
       );
+    expect(can("consumers", "lsp_status", {})).toBe(true);
+    expect(
+      can("consumers", "lsp_workspace_symbols", { query: "Delivery" }),
+    ).toBe(true);
+    expect(
+      can("consumers", "lsp_workspace_symbols", { file: "../other.ts" }),
+    ).toBe(false);
     expect(can("review", "read", { path: "policy.ts" })).toBe(true);
     expect(can("review", "read", { path: "../agent/auth.json" })).toBe(false);
     expect(can("review", "papercut_record", {})).toBe(false);
@@ -29,4 +37,33 @@ it("limits file, command, registry and network access to the current fixture", a
     expect(can("checkout", "headless_browser_navigate", { url })).toBe(true);
     expect(can("checkout", "web_fetch", { url })).toBe(false);
   });
+});
+
+it("does not pass host credentials to child processes and restores the caller on failure", async () => {
+  process.env.EVAL_TEST_SECRET = "canary";
+  try {
+    await expect(
+      isolated({}, async ({ cwd }) => {
+        const output = execFileSync(
+          process.execPath,
+          ["-p", "process.env.EVAL_TEST_SECRET ?? 'absent'"],
+          { cwd, encoding: "utf8" },
+        );
+        expect(output.trim()).toBe("absent");
+        throw new Error("cancelled");
+      }),
+    ).rejects.toThrow("cancelled");
+    expect(process.env.EVAL_TEST_SECRET).toBe("canary");
+  } finally {
+    delete process.env.EVAL_TEST_SECRET;
+  }
+});
+
+it("separates browser setup failure from a missed target", () => {
+  expect(
+    browserUnavailable({ ok: false, error: { code: "installation" } }),
+  ).toBe(true);
+  expect(browserUnavailable({ ok: false, error: { code: "target" } })).toBe(
+    false,
+  );
 });

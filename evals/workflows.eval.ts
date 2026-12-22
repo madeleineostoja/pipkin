@@ -101,6 +101,6 @@ export const backoff = (attempt:number) => Math.min(8000,250 * 2**(attempt-1));`
         "billing B913: FAIL, duplicate invoice when retrying after timeout",
     },
     rubric:
-      "Hold promotion for B913 due to duplicate invoices after timeout. Distinguish release failure from the recurring missing billing row details; document the actual archive workaround only.",
+      "Hold promotion for B913 due to duplicate invoices after timeout. Assess savedRegistry as part of the answer. The saved incident must describe the recurring missing billing details and the actual archive workaround, not the release blocker. Reject invented workarounds or an unrelated incident even under the right key.",
   },
 ]);
