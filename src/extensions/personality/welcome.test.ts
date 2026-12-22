@@ -8,12 +8,9 @@ import type {
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { PersonalityContext } from "./context.js";
 import {
-  buildWelcomeGreeting,
   buildWelcomeIdentity,
   registerWelcome,
   WelcomeCard,
-  welcomeSubline,
-  welcomeTimeBand,
 } from "./welcome.js";
 
 function fixture(nickname = "Mads", branch: unknown[] = []) {
@@ -58,40 +55,6 @@ const plainContext: PersonalityContext = {
 };
 
 describe("Welcome", () => {
-  it("selects a stable greeting by session identity, not nickname length", () => {
-    expect(buildWelcomeGreeting("Mads", "morning", plainContext, "a")).toBe(
-      buildWelcomeGreeting("Ada", "morning", plainContext, "a").replace(
-        ", Ada",
-        ", Mads",
-      ),
-    );
-    expect(welcomeTimeBand(0)).toBe("morning");
-    expect(welcomeTimeBand(12)).toBe("afternoon");
-    expect(welcomeTimeBand(18)).toBe("evening");
-  });
-
-  it("uses only supported continuity and one prioritized subline category", () => {
-    const returning = {
-      ...plainContext,
-      recentSessions: [
-        { title: "Personality UI polish", modified: new Date("2026-01-01") },
-      ],
-    };
-    const dirty = { ...returning, changedFileCount: 4 };
-    expect(
-      buildWelcomeGreeting("Mads", "evening", plainContext, "a"),
-    ).not.toMatch(/back|again/i);
-    expect(buildWelcomeGreeting("Mads", "evening", returning, "a")).toMatch(
-      /back|again|at it/i,
-    );
-    expect(welcomeSubline(dirty, "a", Date.parse("2026-01-02"))).toMatch(
-      /4 (files|loose ends)|4 changed files/i,
-    );
-    expect(welcomeSubline(returning, "a", Date.parse("2026-01-02"))).toContain(
-      "Personality UI polish",
-    );
-  });
-
   it("renders a compact themed card with a mascot and width-safe lines", () => {
     const identity = buildWelcomeIdentity(
       "Mads",

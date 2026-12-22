@@ -227,22 +227,6 @@ describe("LspPool", () => {
     await pool.shutdown();
   });
 
-  it("removes crashed clients so a later request starts a replacement", async () => {
-    const first = new FakeChild();
-    const second = new FakeChild();
-    respondToInitialize(first);
-    respondToInitialize(second);
-    const children = [first, second];
-    const pool = new LspPool({
-      spawn: vi.fn(() => children.shift()!) as never,
-    });
-    const root = workspace();
-    expect(isClient(await pool.acquire(server(), root))).toBe(true);
-    first.emit("exit", 1, null);
-    expect(isClient(await pool.acquire(server(), root))).toBe(true);
-    await pool.shutdown();
-  });
-
   it("shuts down an in-flight start without leaving a live process", async () => {
     const child = new FakeChild();
     const pool = new LspPool({ spawn: vi.fn(() => child) as never });

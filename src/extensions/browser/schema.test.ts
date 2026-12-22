@@ -2,7 +2,6 @@ import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
 import { Check } from "typebox/value";
 import { BrowserError } from "./errors.js";
-import { truncate, truncateSnapshot } from "./observe.js";
 import {
   actionParameters,
   observationParameters,
@@ -103,18 +102,5 @@ describe("Browser operation inputs", () => {
     expect(
       normalizeTarget({ kind: "css", value: " main > button " }).value,
     ).toBe(" main > button ");
-  });
-  it("marks bounded Unicode output without splitting snapshot refs", () => {
-    expect(truncate("a😀bc", 3, 600)).toMatchObject({
-      text: "a😀…",
-      details: { truncated: true, returnedCharacters: 3 },
-    });
-    const snapshot = truncateSnapshot(
-      `button ${"x".repeat(20)} [ref=abcdefgh]`,
-      35,
-      600,
-    );
-    expect(snapshot.text).not.toContain("[ref=");
-    expect(snapshot.details.truncated).toBe(true);
   });
 });

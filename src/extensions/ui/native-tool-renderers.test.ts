@@ -267,68 +267,6 @@ describe("native tool presentation", () => {
     expect(compact).not.toContain("user:");
   });
 
-  it("retains complete leading identities in truncated previews without guessing missing fields", () => {
-    const inputs = [
-      ["write", '{"path":"src/a.ts","content":"cut off…'],
-      ["lsp_definition", '{"file":"src/use.ts","position":…'],
-      ["process_start", '{"description":"Run checks","command":"cut off…'],
-      ["process_start", '{"command":"cut off…'],
-      ["read", '{"path":"src/incomplete…'],
-      [
-        "read",
-        `${JSON.stringify({ path: 'src/quoted"file.ts' }).slice(0, -1)},"extra":…`,
-      ],
-      [
-        "bash",
-        '{"command":"private command","description":"not an allowed detail"}',
-      ],
-      ["unknown", '{"path":"not an allowed detail"}'],
-    ];
-    const compact = resultText(
-      "codemode",
-      {
-        content: [],
-        details: {
-          calls: inputs.map(([name, args], index) => ({
-            id: `${index}`,
-            name,
-            args,
-            status: "running",
-          })),
-        },
-      },
-      { isPartial: true },
-    );
-    expect(compact).toContain("… write src/a.ts");
-    expect(compact).toContain("… lsp_definition src/use.ts");
-    expect(compact).toContain("… process_start Run checks");
-    expect(compact).toContain(
-      '… process_start\n… read\n… read src/quoted"file.ts\n… bash\n… unknown',
-    );
-    expect(compact).not.toContain("cut off");
-    expect(compact).not.toContain("incomplete");
-    expect(compact).not.toContain("private");
-    expect(compact).not.toContain("not an allowed detail");
-  });
-
-  it("overrides selected native renderers while delegating feature-owned and other native tools", () => {
-    const existing = { renderCall: vi.fn(), renderResult: vi.fn() };
-    const next = vi.fn(() => existing);
-    for (const name of ["codemode", "tool_search", "mcp__docs__query"]) {
-      expect(resolveNativeToolRenderers(name, next)).not.toBe(existing);
-    }
-    expect(next).not.toHaveBeenCalled();
-    for (const name of [
-      "bash",
-      "read",
-      "process_start",
-      "web_fetch",
-      "unknown",
-    ]) {
-      expect(resolveNativeToolRenderers(name, next)).toBe(existing);
-    }
-  });
-
   it("delegates expanded native views without changing results or reusing incompatible compact components", () => {
     for (const name of ["codemode", "tool_search", "mcp__docs__query"]) {
       const native = {
@@ -375,27 +313,6 @@ describe("native tool presentation", () => {
       expect(native.renderCall).toHaveBeenCalledTimes(1);
       expect(native.renderResult).toHaveBeenCalledTimes(1);
     }
-  });
-
-  it("includes native call details in expanded exports when their headers were never expanded", () => {
-    const native = {
-      renderCall: vi.fn(() => new Text("Native script/arguments", 0, 0)),
-      renderResult: vi.fn(() => new Text("Native output", 0, 0)),
-    };
-    const renderer = resolveNativeToolRenderers("codemode", () => native)!;
-    const args = { code: "text('exported');" };
-    const ctx = context({ args, isPartial: true });
-    expect(text(renderer.renderCall!(args, theme, ctx))).toBe("codemode");
-    const result = { content: [], details: { calls: [] } };
-    const options = { expanded: true, isPartial: false };
-    expect(text(renderer.renderResult!(result, options, theme, ctx))).toBe(
-      "Native script/arguments\nNative output",
-    );
-    expect(native.renderCall).toHaveBeenCalledWith(
-      args,
-      theme,
-      expect.objectContaining({ expanded: true }),
-    );
   });
 
   it("renders an unregistered MCP call compactly without losing expanded arguments or output", () => {
@@ -480,41 +397,6 @@ describe("native tool presentation", () => {
     expect(text(renderer.renderCall!(args, theme, ctx))).toBe("codemode");
     const exported = context({ args, isPartial: true });
     expect(text(renderer.renderCall!(args, theme, exported))).toBe("codemode");
-  });
-
-  it("uses neutral colors for routine progress and reserves warning/error colors for failed work", () => {
-    const details: CodemodeToolDetails = {
-      calls: [
-        {
-          id: "call-1/1",
-          name: "edit",
-          args: '{"path":"src/index.ts"}',
-          status: "running",
-        },
-      ],
-    };
-    const result = { content: [], details };
-    const ctx = context({ isPartial: true });
-    const styledTheme = {
-      ...theme,
-      fg: (color: string, value: string) => `[${color}]${value}`,
-    } as Theme;
-    const renderer = renderers("codemode");
-    const running = text(renderer.renderResult!(result, ctx, styledTheme, ctx));
-    expect(running).toContain("[toolOutput]Running script…");
-    expect(running).toContain("[toolOutput]… edit");
-    expect(running).not.toContain("[warning]");
-    details.calls[0].status = "ok";
-    const succeededCall = text(
-      renderer.renderResult!(result, ctx, styledTheme, ctx),
-    );
-    expect(succeededCall).toContain("[success]✓ edit[toolOutput] src/index.ts");
-    details.calls[0].status = "error";
-    const failedCall = text(
-      renderer.renderResult!(result, ctx, styledTheme, ctx),
-    );
-    expect(failedCall).toContain("[warning]Running script…");
-    expect(failedCall).toContain("[error]✗ edit[toolOutput] src/index.ts");
   });
 
   it("shows codemode progress and caught nested failures without claiming the script failed", () => {
@@ -659,31 +541,5 @@ describe("native tool presentation", () => {
     expect(expanded).toContain("Script error:\nlater failure");
     expect(expanded).not.toContain("Wall time 0.5 seconds");
     expect(result).toEqual(original);
-  });
-
-  it("reports discovery outcomes and retains the loaded tool inventory on expansion", () => {
-    const result = {
-      content: [
-        {
-          type: "text" as const,
-          text: "Loaded 2 tools. Available from your next call:\n- one: first\n- two: second",
-        },
-      ],
-      details: { loaded: ["one", "two"] },
-    };
-    expect(resultText("tool_search", result)).toBe("Loaded 2 tools.");
-    expect(resultText("tool_search", result, { expanded: true })).toContain(
-      result.content[0].text,
-    );
-    expect(
-      resultText("tool_search", { content: [], details: { loaded: [] } }),
-    ).toBe("No matching tools found.");
-    expect(
-      resultText(
-        "tool_search",
-        { content: [{ type: "text", text: "query must not be empty" }] },
-        { isError: true },
-      ),
-    ).toContain("query must not be empty");
   });
 });

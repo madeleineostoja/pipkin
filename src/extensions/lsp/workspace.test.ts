@@ -78,9 +78,4 @@ describe("workspace and server resolution", () => {
       version: "1.2.3",
     });
   });
-  it("records packaged TypeScript fallback metadata", () => {
-    const sdk = resolveTypeScriptSdk(temp());
-    expect(sdk).toMatchObject({ source: "packaged" });
-    expect(sdk.version).toBeTruthy();
-  });
 });

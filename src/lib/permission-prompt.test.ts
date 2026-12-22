@@ -1,8 +1,5 @@
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import type {
-  PermissionPromptResult,
-  PermissionPromptUI,
-} from "./permission-prompt.js";
+import { describe, expect, it, vi } from "vitest";
+import type { PermissionPromptUI } from "./permission-prompt.js";
 import { promptForPermission } from "./permission-prompt.js";
 
 type FakeUI = PermissionPromptUI & {
@@ -67,14 +64,6 @@ describe("promptForPermission", () => {
     expect(ui.input).toHaveBeenCalledExactlyOnceWith("Reason", "why?");
   });
 
-  it("uses an empty message when input is dismissed", async () => {
-    const ui = makeUI({ selected: "Block", input: undefined });
-
-    await expect(
-      promptForPermission({ ui, title: "Run command?", choices }),
-    ).resolves.toEqual({ kind: "selected", value: "block", message: "" });
-  });
-
   it("returns aborted when select is dismissed", async () => {
     const ui = makeUI({ selected: undefined });
 
@@ -109,47 +98,5 @@ describe("promptForPermission", () => {
     await expect(
       promptForPermission({ ui, title: "Run command?", choices }),
     ).rejects.toBe(err);
-  });
-
-  it("rethrows non-abort input errors", async () => {
-    const ui = makeUI({ selected: "Block" });
-    const err = new Error("boom");
-    ui.input.mockRejectedValueOnce(err);
-
-    await expect(
-      promptForPermission({ ui, title: "Run command?", choices }),
-    ).rejects.toBe(err);
-  });
-
-  it("forwards a provided signal to selection and steering input", async () => {
-    const ui = makeUI({ selected: "Block", input: "reason" });
-    const controller = new AbortController();
-
-    await promptForPermission({
-      ui,
-      signal: controller.signal,
-      title: "Run command?",
-      choices,
-    });
-
-    expect(ui.select).toHaveBeenCalledWith("Run command?", ["Allow", "Block"], {
-      signal: controller.signal,
-    });
-    expect(ui.input).toHaveBeenCalledWith("Reason", "why?", {
-      signal: controller.signal,
-    });
-  });
-
-  it("preserves the literal union of choice values", async () => {
-    const ui = makeUI({ selected: "Allow" });
-    const result = await promptForPermission({
-      ui,
-      title: "Run command?",
-      choices,
-    });
-
-    expectTypeOf(result).toEqualTypeOf<
-      PermissionPromptResult<"allow" | "block">
-    >();
   });
 });

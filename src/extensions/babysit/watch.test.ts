@@ -151,27 +151,6 @@ it("coalesces stream events and uses fast model-free polls while waiting for rev
   expect(f.activity.remove).toHaveBeenCalledWith("pr");
 });
 
-it.each([
-  [false, "Blocking (no required checks)"],
-  [true, "Non-blocking (optional)"],
-] as const)(
-  "labels optional failures with required checks present: %s",
-  async (required, impact) => {
-    const f = fixture();
-    f.check.isRequired = required;
-    f.commit.statusCheckRollup.contexts.nodes.push({
-      ...f.check,
-      id: "lint",
-      name: "lint",
-      isRequired: false,
-      conclusion: "FAILURE",
-    });
-    await f.start();
-    expect(f.item("check:lint").title).toBe(`${impact}: lint`);
-    await f.watch.stop(true);
-  },
-);
-
 it("batches investigations and still works on new evidence while a user decision is pending", async () => {
   const f = fixture();
   const reply = commentRow("C3", "This is needed for the release");

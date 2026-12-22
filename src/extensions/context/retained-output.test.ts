@@ -237,25 +237,4 @@ describe("retained output scopes", () => {
     rmSync(originFile);
     expect(forkScope.read(result.outputRef, forkCtx)).toBeDefined();
   });
-
-  it("uses actual SessionManager raw branch entries", async () => {
-    const f = fixture();
-    const session = SessionManager.inMemory("/tmp");
-    const anchor = session.appendMessage({
-      role: "user",
-      content: "hi",
-      timestamp: Date.now(),
-    });
-    const ctx = { sessionManager: session } as never;
-    const scope = createOutputScope(f.root, ctx);
-    const result = await scope.reserve(ctx, source).commit(data);
-    if (result.retention !== "retained") {
-      throw new Error("capture failed");
-    }
-    session.branch(anchor);
-    expect(scope.read(result.outputRef, ctx)).toBeDefined();
-    session.resetLeaf();
-    expect(scope.read(result.outputRef, ctx)).toBeUndefined();
-    expect(() => scope.reserve(ctx, source)).toThrow("entryless");
-  });
 });

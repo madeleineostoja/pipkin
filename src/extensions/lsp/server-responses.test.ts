@@ -312,6 +312,14 @@ describe("untrusted language-server responses", () => {
           position: { line: 1, column: 1 },
         }),
       ).toMatchObject({ ok: true, locations: [] });
+      expect(
+        server.messages.find(({ method }) => method === "initialize")?.params,
+      ).toMatchObject({
+        capabilities: {
+          general: { positionEncodings: ["utf-16"] },
+          textDocument: { publishDiagnostics: { versionSupport: true } },
+        },
+      });
       const waiting = call(definitions, cwd, "lsp_diagnostics", input);
       await new Promise((resolve) => setImmediate(resolve));
       server.publish({ uri, version: 1, diagnostics: [null] });

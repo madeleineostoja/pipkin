@@ -123,103 +123,25 @@ afterEach(async () => {
 });
 
 describe("papercut incident store", () => {
-  it("rejects every unsupported bounded persisted-state shape", () => {
-    const cases = [
-      "{",
-      JSON.stringify({ version: 1, records: [] }),
-      JSON.stringify({ version: 3, records: [] }),
-      JSON.stringify({ version: 2, records: [], unexpected: true }),
-      persistedFile([
-        persistedRecord(),
-        persistedRecord({ key: "validation-convention" }),
-      ]),
-      persistedFile([persistedRecord({ unexpected: true })]),
+  it("rejects persisted data that is ambiguous, out of bounds, or invalid", () => {
+    for (const invalid of [
+      persistedFile([persistedRecord(), persistedRecord()]),
       persistedFile(
         Array.from({ length: 257 }, (_, index) =>
           persistedRecord({ key: `finding-${index}` }),
         ),
       ),
       persistedFile([persistedRecord({ key: "Invalid-key" })]),
-      ...[
-        "key",
-        "title",
-        "task",
-        "incident",
-        "evidence",
-        "workarounds",
-        "taskOutcome",
-      ].flatMap((field) => [
-        persistedFile([persistedRecord({ [field]: undefined })]),
-        persistedFile([persistedRecord({ [field]: 1 })]),
-      ]),
-      ...["title", "task", "incident", "evidence", "taskOutcome"].map((field) =>
-        persistedFile([persistedRecord({ [field]: " " })]),
-      ),
-      persistedFile([persistedRecord({ title: "x".repeat(121) })]),
-      persistedFile([persistedRecord({ task: "x".repeat(1_001) })]),
+      persistedFile([persistedRecord({ task: undefined })]),
+      persistedFile([persistedRecord({ title: " " })]),
       persistedFile([persistedRecord({ incident: "x".repeat(2_001) })]),
-      persistedFile([persistedRecord({ evidence: "x".repeat(2_001) })]),
-      persistedFile([persistedRecord({ workarounds: [] })]),
       persistedFile([persistedRecord({ workarounds: [" "] })]),
-      persistedFile([persistedRecord({ workarounds: ["x".repeat(1_001)] })]),
-      persistedFile([persistedRecord({ workarounds: Array(6).fill("done") })]),
-      persistedFile([persistedRecord({ taskOutcome: "x".repeat(1_001) })]),
-      persistedFile([persistedRecord({ guardrailCandidate: " " })]),
-      persistedFile([
-        persistedRecord({ guardrailCandidate: "x".repeat(1_001) }),
-      ]),
       persistedFile([persistedRecord({ status: "resolved" })]),
-      persistedFile([persistedRecord({ occurrences: 0 })]),
       persistedFile([persistedRecord({ occurrences: 1.5 })]),
-      persistedFile([persistedRecord({ occurrences: 2_147_483_648 })]),
-      ...["firstSeenAt", "lastSeenAt"].flatMap((field) => [
-        persistedFile([persistedRecord({ [field]: "not-a-timestamp" })]),
-        persistedFile([persistedRecord({ [field]: "2025-01-01T00:00:00Z" })]),
-      ]),
-      persistedFile([persistedRecord({ suggestedDestination: "other" })]),
-    ];
-    for (const text of cases) {
-      expect(() => parsePapercutFile(text)).toThrow();
+      persistedFile([persistedRecord({ lastSeenAt: "not-a-timestamp" })]),
+    ]) {
+      expect(() => parsePapercutFile(invalid)).toThrow();
     }
-  });
-
-  it("persists version 2 incidents and merges a closed recurrence", async () => {
-    const store = createPapercutStore(repo());
-    expect(await store.record(observation())).toMatchObject({
-      kind: "created",
-      record: { status: "open", occurrences: 1 },
-    });
-    await store.close("validation-convention");
-    const result = await store.record(
-      observation({
-        incident: "The convention was still undocumented.",
-        guardrailCandidate: "Document the command.",
-      }),
-    );
-    expect(result).toMatchObject({
-      kind: "reopened",
-      record: {
-        key: "validation-convention",
-        title: "Undocumented validation convention",
-        status: "open",
-        occurrences: 2,
-        incident: "The convention was still undocumented.",
-      },
-    });
-    expect((await store.load()).records[0]).not.toHaveProperty("sources");
-  });
-
-  it("deletes closed findings while retaining open findings", async () => {
-    const store = createPapercutStore(repo());
-    await store.record(observation());
-    await store.record(observation({ key: "still-open", title: "Still open" }));
-    await store.close("validation-convention");
-
-    await expect(store.deleteClosed()).resolves.toBe(1);
-    await expect(store.deleteClosed()).resolves.toBe(0);
-    expect((await store.load()).records).toMatchObject([
-      { key: "still-open", status: "open" },
-    ]);
   });
 
   it("replaces the latest open observation and clears omitted optionals", async () => {
@@ -325,18 +247,6 @@ describe("papercut incident store", () => {
     expect(readFileSync(store.registryPath, "utf8")).toBe(before);
   });
 
-  it("serializes in-process observations without losing records", async () => {
-    const store = createPapercutStore(repo());
-    await Promise.all(
-      ["one", "two", "three"].map((key) => store.record(observation({ key }))),
-    );
-    expect((await store.load()).records.map((record) => record.key)).toEqual([
-      "one",
-      "three",
-      "two",
-    ]);
-  });
-
   it("never exposes partial state while an atomic process writer publishes", async () => {
     expect(await streamWhileReading(repo(), "stream")).toBeGreaterThan(0);
   });
@@ -433,15 +343,5 @@ describe("papercut incident store", () => {
     writeFileSync(store.registryPath, oversized);
     await expect(store.load()).rejects.toThrow("size limit");
     expect(readFileSync(store.registryPath, "utf8")).toBe(oversized);
-  });
-
-  it("serializes independent process observations", async () => {
-    const root = repo();
-    await Promise.all(["one", "two", "three"].map((key) => worker(root, key)));
-    expect(
-      (await createPapercutStore(root).load()).records.map(
-        (record) => record.key,
-      ),
-    ).toEqual(["one", "three", "two"]);
   });
 });

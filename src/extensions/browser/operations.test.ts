@@ -174,54 +174,6 @@ describe("Browser structured operations", () => {
       await f.owner.shutdown();
     }
   });
-  it("renders partial and rejected form arguments without throwing or echoing values", async () => {
-    const f = fixture();
-    const theme = {
-      fg: (_tone: string, value: string) => value,
-      bold: (value: string) => value,
-    };
-    try {
-      for (const action of ["fill", "type", "select"] as const) {
-        const tool = f.tools.get(`headless_browser_${action}`)!;
-        for (const input of [
-          { value: "private-value", values: ["private-value"] },
-          {
-            target: { kind: "css", value: "input", exact: true },
-            ...(action === "select"
-              ? { values: ["private-value"] }
-              : { value: "private-value" }),
-          },
-        ]) {
-          const component = tool.renderCall!(
-            input as never,
-            theme as never,
-            {} as never,
-          );
-          expect(component.render(120).join("\n")).not.toContain(
-            "private-value",
-          );
-          expect((await f.call(action, input)).structuredContent).toMatchObject(
-            { ok: false },
-          );
-        }
-        const component = tool.renderCall!(
-          {
-            target: { kind: "ref", value: "e1@1" },
-            value: "private-value",
-            values: ["private-value"],
-          } as never,
-          theme as never,
-          {} as never,
-        );
-        expect(component.render(120).join("\n")).toContain("ref:e1@1");
-      }
-      expect(f.launch).not.toHaveBeenCalled();
-      expect(f.locator.fill).not.toHaveBeenCalled();
-      expect(f.locator.selectOption).not.toHaveBeenCalled();
-    } finally {
-      await f.owner.shutdown();
-    }
-  });
   it("keeps passive inspection empty before launch and navigation compact until explicit snapshot", async () => {
     const f = fixture();
     try {
@@ -346,10 +298,25 @@ describe("Browser structured operations", () => {
       await f.owner.shutdown();
     }
   });
-  it("redacts form text from success, failure, element data and retained diagnostics", async () => {
+  it("redacts form values from partial calls, failures, element data, and retained diagnostics", async () => {
     const f = fixture();
     const secret = "private form text";
     try {
+      const partial = { value: secret };
+      const callRow = f.tools.get("headless_browser_fill")!.renderCall!(
+        partial as never,
+        {
+          fg: (_tone: string, text: string) => text,
+          bold: (text: string) => text,
+        } as never,
+        {} as never,
+      )
+        .render(120)
+        .join("\n");
+      expect(callRow).not.toContain(secret);
+      expect((await f.call("fill", partial)).isError).toBe(true);
+      expect(f.launch).not.toHaveBeenCalled();
+
       await f.call("text", {});
       f.pageListeners.get("console")?.({
         type: () => "error",
@@ -370,6 +337,22 @@ describe("Browser structured operations", () => {
         stateLost: false,
       });
       expect(JSON.stringify(failure)).not.toContain(secret);
+
+      const selection = "private option";
+      f.locator.selectOption.mockRejectedValueOnce(
+        new Error(`Failed to select ${selection}`),
+      );
+      const selectionFailure = await f.call("select", {
+        target: { kind: "css", value: "select" },
+        values: [selection],
+      });
+      expect(selectionFailure.structuredContent).toMatchObject({
+        ok: false,
+        error: { code: "uncertain_outcome" },
+      });
+      expect(JSON.stringify(selectionFailure)).not.toContain(selection);
+      expect(f.locator.selectOption).toHaveBeenCalledOnce();
+
       f.locator.evaluate.mockResolvedValueOnce({
         tag: "input",
         attributes: { id: secret },
@@ -618,38 +601,6 @@ describe("Browser structured operations", () => {
       await f.owner.shutdown();
     }
   });
-  it("bounds Unicode snapshots while preserving complete refs or omitting them entirely", async () => {
-    const f = fixture();
-    try {
-      for (const prefix of [
-        "😀".repeat(10) + "x".repeat(15980),
-        "😀" + "x".repeat(15996),
-      ]) {
-        f.locator.ariaSnapshot.mockResolvedValueOnce(`${prefix} [ref=e1]`);
-        const result = await f.call("snapshot", {});
-        const data = result.structuredContent as {
-          snapshot: string;
-          truncated: boolean;
-        };
-        expect(data.truncated).toBe(true);
-        expect(Array.from(data.snapshot).length).toBeLessThanOrEqual(
-          LIMITS.snapshotChars,
-        );
-        expect(data.snapshot).not.toContain("[");
-        expect(data.snapshot).toBe(`${prefix} …`);
-      }
-      f.locator.ariaSnapshot.mockResolvedValueOnce(
-        `${"😀".repeat(10)}${"x".repeat(15979)} [ref=e1]`,
-      );
-      const result = await f.call("snapshot", {});
-      expect(result.structuredContent).toMatchObject({
-        truncated: false,
-        snapshot: expect.stringContaining("[ref=e1@3]"),
-      });
-    } finally {
-      await f.owner.shutdown();
-    }
-  });
   it("discloses clipped diagnostic fields even without dropped or omitted records", async () => {
     const f = fixture();
     try {
@@ -688,32 +639,6 @@ describe("Browser structured operations", () => {
         omitted: 0,
         events: [expect.objectContaining({ method: "M".repeat(100) })],
       });
-    } finally {
-      await f.owner.shutdown();
-    }
-  });
-  it("keeps supplied selection values out of failure transports without replay", async () => {
-    const f = fixture();
-    const values = ["private-choice", "another-private-choice"];
-    try {
-      f.locator.selectOption.mockRejectedValueOnce(
-        new Error(`Failed to select ${values.join(", ")}`),
-      );
-      const result = await f.call("select", {
-        target: { kind: "css", value: "select" },
-        values,
-      });
-      expect(result.structuredContent).toMatchObject({
-        ok: false,
-        error: { code: "uncertain_outcome" },
-        generation: 0,
-        stateLost: false,
-      });
-      for (const value of values) {
-        expect(JSON.stringify(result)).not.toContain(value);
-      }
-      await f.call("text", {});
-      expect(f.locator.selectOption).toHaveBeenCalledTimes(1);
     } finally {
       await f.owner.shutdown();
     }

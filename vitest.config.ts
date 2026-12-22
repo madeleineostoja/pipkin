@@ -4,7 +4,6 @@ const features = [
   "sandbox",
   "readonly",
   "context",
-  "defaults",
   "ui",
   "reader",
   "personality",

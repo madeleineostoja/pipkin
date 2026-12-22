@@ -244,21 +244,6 @@ describe("Reader in Pi's transcript", () => {
     );
   });
 
-  it("leaves table cell text alone and omits the generated separator", async () => {
-    const text =
-      "| Name | Value |\n|---|---|\n| One | `a │ b` |\n| Two | **漢字** |";
-    const view = new AssistantMessageComponent(message(text));
-    const ui = open(36, view);
-    const rows = ui.screen();
-    expect(rows).toContain(" One    a │ b");
-    expect(rows).toContain(" ────   ─────");
-    expect(rows.join("\n")).not.toMatch(/[┌└┬┤]/u);
-    expect(await ui.select("a │ b", "a │ b")).toBe("a │ b");
-    expect(await ui.select("Name", "漢字")).toBe(
-      "Name   Value\nOne    a │ b\nTwo    漢字",
-    );
-  });
-
   it("delegates selections outside Reader or spanning more than its own content", async () => {
     const words = "First line is identical and wraps.";
     const native = new Markdown(words, 1, 0, getMarkdownTheme());

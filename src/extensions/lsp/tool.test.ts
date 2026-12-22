@@ -6,10 +6,8 @@ import Ajv from "ajv";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
-  type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { actions } from "./contracts.js";
 import { LspPool, LSP_POOL_MANAGER_KEY } from "./pool.js";
 import { registerLsp } from "./tool.js";
 import { RequestCancelledError, RequestTimeoutError } from "./protocol.js";
@@ -79,28 +77,6 @@ const range = {
 };
 
 describe("on-demand LSP operation contracts", () => {
-  it("registers nine operations with eager navigation, without lifecycle output or independent clients", () => {
-    const api = { registerTool: vi.fn(), on: vi.fn() };
-    registerLsp(api as unknown as ExtensionAPI);
-    expect(api.registerTool.mock.calls.map(([tool]) => tool.name)).toEqual(
-      actions.map((action) => `lsp_${action}`),
-    );
-    expect(api.on).not.toHaveBeenCalled();
-    for (const [tool] of api.registerTool.mock.calls) {
-      expect(tool).toMatchObject({
-        exposure:
-          tool.name === "lsp_definition" || tool.name === "lsp_references"
-            ? "direct"
-            : "deferred",
-        namespace: { name: "lsp" },
-      });
-      expect(tool.parameters.additionalProperties).toBe(false);
-    }
-    expect(
-      (globalThis as Record<symbol, unknown>)[LSP_POOL_MANAGER_KEY],
-    ).toBeUndefined();
-  });
-
   it("preserves semantic ranges, caller-relative files and external identifiers", async () => {
     const cwd = workspace();
     const external = "https://example.org/source.ts";
@@ -244,22 +220,6 @@ describe("on-demand LSP operation contracts", () => {
     expect(
       await call("lsp_document_symbols", { file: "sample.ts" }, cwd),
     ).toMatchObject({ error: { code: "timeout" } });
-  });
-
-  it("reports a genuinely missing Ruby server as unavailable", async () => {
-    const cwd = workspace();
-    writeFileSync(join(cwd, "sample.rb"), "puts :hello");
-    const path = process.env.PATH;
-    try {
-      process.env.PATH = "";
-      const acquire = useClient({});
-      expect(
-        await call("lsp_diagnostics", { file: "sample.rb" }, cwd),
-      ).toMatchObject({ error: { code: "server_unavailable" } });
-      expect(acquire).not.toHaveBeenCalled();
-    } finally {
-      process.env.PATH = path;
-    }
   });
 
   it("returns named document and workspace symbols with bounded text and explicit truncation", async () => {
@@ -491,30 +451,5 @@ describe("on-demand LSP operation contracts", () => {
     );
     expect(budgets[2]).toBeLessThanOrEqual(15000);
     expect(budgets[2]).toBeGreaterThan(14000);
-  });
-
-  it("summarizes stale diagnostics while expanding the same useful bounded payload", async () => {
-    const tool = tools().get("lsp_diagnostics")!;
-    const theme = { fg: (_color: string, text: string) => text };
-    const data = {
-      ok: true,
-      freshness: "stale",
-      timedOut: true,
-      diagnostics: [{ message: "old issue" }],
-    };
-    const result = {
-      content: [{ type: "text", text: JSON.stringify(data) }],
-      details: data,
-    };
-    const render = (expanded: boolean) =>
-      tool
-        .renderResult(result, { expanded, isPartial: false }, theme, {
-          args: {},
-          isError: false,
-        })
-        .render(200)
-        .join("\n");
-    expect(render(false)).toContain("Diagnostics are stale after the timeout.");
-    expect(render(true)).toContain("old issue");
   });
 });

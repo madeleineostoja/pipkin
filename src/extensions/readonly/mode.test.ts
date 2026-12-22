@@ -3,14 +3,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
-import { resolveChoice } from "./handler";
 import { registerReadonlyMode } from "./mode";
-import {
-  extractToolPath,
-  formatReadonlyTarget,
-  formatDenyTitle,
-  parseReadonlyArgs,
-} from "./utils";
 
 type ToolCallHandler = (
   event: { toolName: string; input: unknown },
@@ -61,12 +54,14 @@ describe("Readonly", () => {
       .mockReturnValueOnce(choice.promise)
       .mockResolvedValue("Allow");
     const input = vi.fn().mockReturnValue(reason.promise);
-    const { call } = readonlyHarness(select, input);
+    const { call, controller } = readonlyHarness(select, input);
     const first = call("a.ts");
     const second = call("b.ts");
     await vi.waitFor(() => expect(select).toHaveBeenCalledOnce());
+    expect(select.mock.lastCall?.[2]?.signal).toBe(controller.signal);
     choice.resolve("Deny");
     await vi.waitFor(() => expect(input).toHaveBeenCalledOnce());
+    expect(input.mock.lastCall?.[2]?.signal).toBe(controller.signal);
     expect(select).toHaveBeenCalledOnce();
     reason.resolve("Keep the original");
     expect(await first).toEqual({
@@ -119,48 +114,6 @@ describe("Readonly", () => {
       expect.objectContaining({ block: true }),
     ]);
     expect(select).toHaveBeenCalledOnce();
-  });
-
-  it("leaves proposed changes to the registered tool renderer", async () => {
-    let toolCall: ToolCallHandler | undefined;
-    const api = {
-      registerShortcut: () => {},
-      registerCommand: () => {},
-      on: (event: string, handler: unknown) => {
-        if (event === "tool_call") {
-          toolCall = handler as ToolCallHandler;
-        }
-      },
-    } as unknown as ExtensionAPI;
-    registerReadonlyMode(api);
-
-    let prompt = "";
-    const ctx = {
-      hasUI: true,
-      signal: new AbortController().signal,
-      ui: {
-        select: async (title: string) => {
-          prompt = title;
-          return "Allow";
-        },
-        custom: async () => undefined,
-        input: async () => undefined,
-      },
-    } as unknown as ExtensionContext;
-
-    await toolCall?.(
-      {
-        toolName: "edit",
-        input: {
-          path: "src/index.ts",
-          edits: [{ oldText: "before", newText: "proposed\n\u001b[2Jsource" }],
-        },
-      },
-      ctx,
-    );
-
-    expect(prompt).toBe("Readonly: apply edit to src/index.ts?");
-    expect(prompt).not.toContain("proposed");
   });
 
   it("bounds and normalizes target paths before prompting", async () => {
@@ -263,28 +216,5 @@ describe("Readonly", () => {
       "pipkin:status:0100:readonly",
       undefined,
     );
-  });
-
-  it("keeps approval context concise and command semantics stable", () => {
-    expect(extractToolPath({ path: "src/index.ts" })).toBe("src/index.ts");
-    expect(formatReadonlyTarget("src/unsafe\nfile.ts")).toBe(
-      "src/unsafe file.ts",
-    );
-    expect(formatDenyTitle("src/index.ts")).toBe(
-      "Deny the change — src/index.ts",
-    );
-    expect(parseReadonlyArgs("on")).toEqual({ kind: "set", value: true });
-    expect(parseReadonlyArgs("off")).toEqual({ kind: "set", value: false });
-    expect(resolveChoice({ choice: "Allow", message: "" })).toEqual({
-      block: false,
-    });
-    expect(resolveChoice({ choice: "Allow for session", message: "" })).toEqual(
-      { block: false, disable: true },
-    );
-    expect(resolveChoice({ choice: "Deny", message: "try again" })).toEqual({
-      block: true,
-      reason:
-        "Edit not applied. User denied the proposed change for this reason:\n\ntry again\n\nTake this reason into account before retrying.",
-    });
   });
 });

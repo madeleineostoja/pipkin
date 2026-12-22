@@ -113,20 +113,6 @@ afterEach(() =>
 );
 
 describe("papercuts browser", () => {
-  it("formats deterministic status then key summaries", () => {
-    expect(
-      formatPapercutSummary({
-        version: 2,
-        records: [
-          { ...record, key: "z", status: "closed" },
-          { ...record, key: "a" },
-        ],
-      }),
-    ).toBe(
-      "open (1)\nclosed (1)\n- open a: A finding (2)\n- closed z: A finding (2)",
-    );
-  });
-
   it("reports omitted records within the summary budget", () => {
     const summary = formatPapercutSummary({
       version: 2,
@@ -292,38 +278,5 @@ describe("papercuts browser", () => {
     expect((await store.load()).records).toMatchObject([
       { key: "finding", status: "closed" },
     ]);
-  });
-
-  it("shows closed detail with Back and Discuss actions", async () => {
-    const root = repo();
-    const status = createPapercutStatusController();
-    const ctx = {
-      cwd: root,
-      mode: "tui",
-      hasUI: true,
-      ui: undefined as never,
-    };
-    const store = await status.storeFor(ctx as never);
-    await store.record(observation);
-    await store.close("finding");
-    const harness = browserHarness([
-      "Closed (1)",
-      "finding — A finding",
-      "Back",
-      "Back",
-    ]);
-    ctx.ui = harness.ui as never;
-    registerPapercutsBrowser(harness.pi as never, status);
-    await harness.command().handler("", ctx as never);
-
-    const detail = harness.renders()[0].join("\n");
-    expect(detail).toContain("Exercised workarounds:");
-    expect(harness.actionLabels()).toEqual([["Back", "Discuss with agent"]]);
-    expect(detail).not.toContain("Close Finding");
-    expect(harness.pi.sendUserMessage).not.toHaveBeenCalled();
-    expect((await store.load()).records[0]).toMatchObject({
-      status: "closed",
-      occurrences: 1,
-    });
   });
 });

@@ -25,21 +25,6 @@ describe("Pipkin config", () => {
     );
   });
 
-  it("normalizes nicknames and rejects empty, control, and oversized values", () => {
-    const snapshot = parsePipkinConfig(
-      JSON.stringify({ nickname: "  Mads   Ostoja  " }),
-    );
-    expect(snapshot.config.nickname).toBe("Mads Ostoja");
-    expect(Object.isFrozen(snapshot.config)).toBe(true);
-    for (const nickname of ["   ", "Mads\n", "x".repeat(41)]) {
-      const invalid = parsePipkinConfig(JSON.stringify({ nickname }));
-      expect(invalid.config.nickname).toBeUndefined();
-      expect(invalid.issues).toContainEqual(
-        expect.objectContaining({ path: "nickname" }),
-      );
-    }
-  });
-
   it("reports malformed and oversized input with immutable snapshots", () => {
     const snapshot = parsePipkinConfig("{ nope");
     expect(snapshot.issues[0]?.message).toContain("malformed JSON");

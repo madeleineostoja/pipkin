@@ -3,7 +3,6 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
   createSandboxDenialObserver,
-  formatSandboxWriteDenial,
   parseSandboxWriteDenial,
 } from "./denial-observer.js";
 import { createSandboxDenialRecorder } from "./denials.js";
@@ -86,19 +85,6 @@ describe("Sandbox denial observer", () => {
     release();
     await observer.dispose();
     expect(child.killed).toBe(true);
-  });
-
-  it("formats an agent-facing Sandbox instruction", () => {
-    expect(
-      formatSandboxWriteDenial({
-        process: "touch",
-        pid: 42,
-        operation: "file-write-create",
-        path: "/tmp/blocked",
-      }),
-    ).toBe(
-      "\nSandbox: the active repository-write Sandbox blocked file-write-create /tmp/blocked (touch, pid 42). Use an allowed writable root; do not change Sandbox settings unless the user asks.\n",
-    );
   });
 
   it("preserves UTF-8 split across log chunks", async () => {

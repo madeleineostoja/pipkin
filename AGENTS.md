@@ -59,11 +59,13 @@ Vitest projects run adjacent feature/library tests and the root bundle contract.
 
 ## Testing
 
+- Verify changes in proportion to their risk. Add or update a permanent test when a requirement calls for it or existing coverage would miss a named, consequential failure. Use the simplest boundary that can catch that failure; do not duplicate protection at multiple layers by default.
+- Keep feature behavior tests beside their owner. Use `test/bundle/` for real Pi loading, registration provenance and ordering, independent public inventories, schema descriptions, and interactions that depend on the complete bundle.
 - Do not add regression coverage for removed code. Test supported behavior in the remaining code rather than preserving cases tied to deleted logic.
 
 ## Development workflow
 
-- To add a feature, create `src/extensions/<feature>/index.ts`, add it in its intentional position to `package.json#pi.extensions`, add adjacent behavior tests, extend `test/bundle/` if public registrations or ordering change, and update the relevant concept guide plus the root README.
+- To add a feature, create `src/extensions/<feature>/index.ts`, add it in its intentional position to `package.json#pi.extensions`, verify behavior according to the testing guidance above, update the independent `test/bundle/` contract for any changes to public registrations or ordering, and update the relevant concept guide plus the root README.
 - Root registration order is a runtime contract. Sandbox and Readonly lead the bundle; Processes follows LSP; Papercuts follows Headless Browser.
 - Prefer root-level validation before handoff. For TypeScript changes, run the narrowest relevant test and `npm run check`; run bundle tests when manifest entries, registrations, internal imports, or lifecycle ordering change.
 - If changing Pi extension APIs or TUI integrations, verify against the local Pi docs referenced in the harness instructions rather than relying on memory.

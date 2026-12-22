@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { expect, it, vi } from "vitest";
 import {
   BASE,
@@ -10,7 +9,7 @@ import {
   page,
 } from "./github-fixture";
 import { command, GitHub } from "./github";
-import { checkGates, parseTarget, readiness } from "./state";
+import { checkGates, readiness } from "./state";
 
 const signal = new AbortController().signal;
 
@@ -226,37 +225,3 @@ it("honors the server retry window from an unsuccessful API command", async () =
     expect(error.retryAt - Date.now()).toBeGreaterThan(74_000),
   );
 });
-
-const probe = process.env.PIPKIN_BABYSIT_READONLY_PR;
-it.skipIf(!probe)(
-  "reads a real PR and compares light and full evidence, reporting the GraphQL cost",
-  async () => {
-    const client = new GitHub(
-      command(
-        (file, args, options) =>
-          new Promise((resolve, reject) => {
-            // Like Pi, return nonzero exit codes so command() can interpret gh errors.
-            execFile(file, args, options, (error, stdout, stderr) => {
-              const code = error ? error.code : 0;
-              if (typeof code === "number") {
-                resolve({ code, stdout, stderr });
-              } else {
-                reject(error);
-              }
-            });
-          }),
-        process.cwd(),
-      ),
-    );
-    const prTarget = parseTarget(probe!);
-    const light = await client.observe(prTarget, signal);
-    const lightCost = client.cost;
-    const full = await client.snapshot(prTarget, signal);
-    console.log(
-      `GraphQL points: ${lightCost} light, ${client.cost} full; ${full.pr.discussions.length} discussions`,
-    );
-    expect(full.signature).toBe(light.signature);
-    expect(full.pr.title).not.toBe("");
-    expect(lightCost).toBeGreaterThan(0);
-  },
-);

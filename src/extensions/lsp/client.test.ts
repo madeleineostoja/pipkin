@@ -74,21 +74,6 @@ describe("document synchronization and diagnostics", () => {
     ).toBe(2);
   });
 
-  it("advertises versioned publish diagnostics", async () => {
-    const dir = realpathSync(temp());
-    const { client, process, requests } = setup(dir);
-    const initialization = client.initialize(pathToFileURL(dir).href);
-    await vi.waitFor(() => expect(requests.at(-1)?.method).toBe("initialize"));
-    expect(requests.at(-1)?.params.capabilities).toMatchObject({
-      general: { positionEncodings: ["utf-16"] },
-      textDocument: { publishDiagnostics: { versionSupport: true } },
-    });
-    process.stdout.write(
-      encodeMessage({ id: requests.at(-1)!.id, result: { capabilities: {} } }),
-    );
-    await initialization;
-  });
-
   it("uses pull full and unchanged reports and respects refresh invalidation", async () => {
     const dir = temp();
     const file = join(dir, "sample.rb");

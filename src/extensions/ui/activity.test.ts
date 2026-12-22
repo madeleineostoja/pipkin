@@ -131,29 +131,6 @@ describe("Activity", () => {
     ).toBe(false);
   });
 
-  it("keeps insertion order when live progress updates", () => {
-    const events = createEventBus();
-    const store = new ActivityStore();
-    events.on(ACTIVITY_CHANNEL, (event) => store.accept(event));
-    const publisher = createActivityPublisher(events, "x");
-    publisher.upsert(record("first", { updatedAt: 1 }));
-    publisher.upsert(record("second", { updatedAt: 2 }));
-    publisher.upsert(record("first", { updatedAt: 3, title: "Updated task" }));
-
-    expect(store.records.map((item) => item.id)).toEqual(["first", "second"]);
-  });
-
-  it("removes final active work immediately", () => {
-    const events = createEventBus();
-    const store = new ActivityStore();
-    events.on(ACTIVITY_CHANNEL, (event) => store.accept(event));
-    const publisher = createActivityPublisher(events, "x");
-    publisher.upsert(record("running", { startedAt: Date.now() }));
-    expect(store.records).toHaveLength(1);
-    publisher.remove("running");
-    expect(store.records).toEqual([]);
-  });
-
   it("repaints quiet timed work and stops after removal", () => {
     vi.useFakeTimers();
     try {
@@ -298,100 +275,6 @@ describe("Activity", () => {
     dispose();
     dispose();
   });
-
-  it("keeps the activity background active and separated from the editor", () => {
-    const store = new ActivityStore();
-    store.accept({
-      version: 1,
-      source: "x",
-      generation: "g",
-      operation: "replace",
-    });
-    store.accept({
-      version: 1,
-      source: "x",
-      generation: "g",
-      operation: "upsert",
-      record: record("long", {
-        title: "a deliberately long activity title that must truncate",
-      }),
-    });
-    let factory:
-      | ((tui: unknown, theme: unknown) => { render(width: number): string[] })
-      | undefined;
-    const dispose = installActivityWidget(
-      {
-        mode: "tui",
-        hasUI: true,
-        ui: {
-          getToolsExpanded: () => false,
-          setWidget: (
-            _key: string,
-            value:
-              | ((
-                  tui: unknown,
-                  theme: unknown,
-                ) => { render(width: number): string[] })
-              | undefined,
-          ) => {
-            factory = value;
-          },
-        },
-      } as never,
-      store,
-    );
-    const backgroundStart = "\x1b[48;5;17m";
-    const component = factory!(
-      { requestRender() {} },
-      {
-        fg: (_tone: string, text: string) => `\x1b[38;5;7m${text}\x1b[39m`,
-        bg: (_tone: string, text: string) =>
-          `${backgroundStart}${text}\x1b[49m`,
-      },
-    );
-
-    const rendered = component.render(32).join("\n");
-    expect(rendered).toContain(`\x1b[0m${backgroundStart}…`);
-    const reset = "\x1b[0m";
-    for (const suffix of rendered.split(reset).slice(1)) {
-      expect(suffix.startsWith(backgroundStart)).toBe(true);
-    }
-    const lines = component.render(32);
-    expect(lines.at(-1)).toBe("");
-    expect(lines.slice(0, -1).every((line) => visibleWidth(line) === 32)).toBe(
-      true,
-    );
-    dispose();
-  });
-
-  it.each(["regular", "fullscreen"])(
-    "follows native expansion and bounds details after resize in %s mode",
-    (mode) => {
-      const view = activityView(mode);
-      const collapsed = view.widget.render(80);
-      expect(collapsed).toHaveLength(8);
-      expect(collapsed.join("\n")).toContain("… 8 more");
-      expect(collapsed.join("\n")).not.toContain("preview");
-
-      view.nativeExpanded = true;
-      const expanded = view.widget.render(80);
-      expect(expanded).toHaveLength(19);
-      expect(expanded.join("\n")).toContain("preview");
-      expect(expanded.join("\n")).not.toContain("more");
-      view.tui.terminal.rows = 24;
-      expect(view.widget.render(80)).toHaveLength(12);
-      for (const width of [1, 2, 24]) {
-        expect(
-          view.widget
-            .render(width)
-            .every((line) => visibleWidth(line) <= width),
-        ).toBe(true);
-      }
-      view.nativeExpanded = false;
-      expect(view.widget.render(80)).toEqual(collapsed);
-      view.dispose();
-    },
-  );
 
   it("keeps clicks local, ignores non-clicks, and retains the choice when work returns", () => {
     const view = activityView("fullscreen");

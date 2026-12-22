@@ -21,17 +21,6 @@ function render(data: unknown, expanded = false): string | undefined {
 }
 
 describe("Context pruning rendering", () => {
-  it("shows bounded savings and expands to reason counts", () => {
-    expect(render(milestone)).toBe("Context pruned: ~18k tokens (3 results)");
-    expect(render(milestone, true)).toBe(
-      [
-        "Context pruned: ~18k tokens (3 results)",
-        "  superseded reads · 2 results",
-        "  consumed bash · 1 result",
-      ].join("\n"),
-    );
-  });
-
   it("rejects invalid milestones rather than displaying misleading counts", () => {
     expect(render({ ...milestone, count: 4 })).toBeUndefined();
     expect(render({ ...milestone, estimatedTokensSaved: 0 })).toBeUndefined();

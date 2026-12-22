@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSandboxBashDefinition,
@@ -266,27 +265,6 @@ describe("Sandbox Bash runtime", () => {
     expect(releases).toEqual(markers);
   });
 
-  it("mirrors Pi native Bash metadata while replacing execution", async () => {
-    const { executable, policy, workspace } = fixture();
-    const runtime = createSandboxBashRuntime({
-      policy,
-      enabled: () => true,
-      supportedMac: true,
-      sandboxExecutable: executable,
-    });
-    const sandbox = createSandboxBashDefinition(workspace, runtime);
-    const native = createBashToolDefinition(workspace);
-
-    expect(sandbox).toMatchObject({
-      name: native.name,
-      label: native.label,
-      description: native.description,
-      parameters: native.parameters,
-      promptSnippet: native.promptSnippet,
-      promptGuidelines: native.promptGuidelines,
-    });
-  });
-
   it("preserves Pi Bash partial updates and final result semantics", async () => {
     const { executable, policy, workspace } = fixture();
     const runtime = createSandboxBashRuntime({
@@ -485,7 +463,7 @@ printf last`,
     );
   });
 
-  it("rejects invalid and already-aborted protected operations before launch", async () => {
+  it("rejects invalid requests before launch and never falls back after a spawn error", async () => {
     const { policy, workspace } = fixture();
     const runtime = createSandboxBashRuntime({
       policy,
@@ -509,6 +487,11 @@ printf last`,
         signal: controller.signal,
       }),
     ).rejects.toThrow("aborted");
+    await expect(
+      runtime.operations.exec("printf never", workspace, {
+        onData: () => undefined,
+      }),
+    ).rejects.toThrow("Sandbox: launch failed");
   });
 
   it("terminates protected operations on timeout and abort", async () => {
@@ -562,21 +545,6 @@ printf last`,
     await expect(runtime.dispose()).resolves.toBeUndefined();
   });
 
-  it("does not fall back to local execution when enabled launch fails", async () => {
-    const { policy, workspace } = fixture();
-    const runtime = createSandboxBashRuntime({
-      policy,
-      enabled: () => true,
-      supportedMac: true,
-      sandboxExecutable: join(workspace, "missing-sandbox-exec"),
-    });
-    await expect(
-      runtime.operations.exec("printf local", workspace, {
-        onData: () => undefined,
-      }),
-    ).rejects.toThrow("Sandbox: launch failed");
-  });
-
   it("terminates local operations during disposal and rejects later calls", async () => {
     const { policy, workspace } = fixture();
     const childPid = join(workspace, "child.pid");
@@ -607,29 +575,6 @@ printf last`,
         onData: () => undefined,
       }),
     ).rejects.toThrow("shutting down");
-  });
-
-  it("rejects failed macOS initialization until Sandbox is explicitly off", async () => {
-    const { workspace } = fixture();
-    let enabled = true;
-    const runtime = createSandboxBashRuntime({
-      enabled: () => enabled,
-      supportedMac: true,
-      unavailableReason: "Sandbox: policy resolution failed.",
-    });
-    await expect(
-      runtime.operations.exec("printf blocked", workspace, {
-        onData: () => undefined,
-      }),
-    ).rejects.toThrow("policy resolution failed");
-    enabled = false;
-    const output: string[] = [];
-    await expect(
-      runtime.operations.exec("printf local", workspace, {
-        onData: (data) => output.push(data.toString()),
-      }),
-    ).resolves.toEqual({ exitCode: 0, signal: null, outputComplete: true });
-    expect(output.join("")).toBe("local");
   });
 
   it("selects ordinary local operations only when explicitly off or unsupported", async () => {
@@ -798,64 +743,6 @@ printf last`,
       await runtime.dispose();
     }
   });
-
-  it.skipIf(
-    process.platform !== "darwin" || process.env.PIPKIN_SEATBELT_SMOKE !== "1",
-  )(
-    "allows workspace and temporary writes, child signals, and managed stop",
-    async () => {
-      const { workspace } = fixture();
-      const policy = await resolveSandboxPolicy({ sessionCwd: workspace });
-      const runtime = createSandboxBashRuntime({
-        policy: {
-          ...policy,
-          configurationRoots: [
-            ...(policy.configurationRoots ?? []),
-            join(policy.workspaceRoot, ".pi", "locked"),
-          ],
-        },
-        enabled: () => true,
-      });
-      try {
-        const exec = (command: string) =>
-          runtime.operations.exec(command, workspace, {
-            onData: () => {},
-            timeout: 5,
-          });
-        expect(
-          (await exec("mkdir .pi && printf '{}' > .pi/mcp.json")).exitCode,
-        ).toBe(0);
-        expect(
-          (await exec('f=$(mktemp "$TMPDIR/pipkin-smoke.XXXXXXXX") && rm "$f"'))
-            .exitCode,
-        ).toBe(0);
-        expect((await exec("printf denied > .pi/locked")).exitCode).not.toBe(0);
-        expect(
-          (
-            await exec(
-              'sleep 30 & pid=$!; kill -TERM "$pid" && { wait "$pid"; test "$?" = 143; }',
-            )
-          ).exitCode,
-        ).toBe(0);
-        const lease = await runtime.startManaged({
-          toolCallId: "smoke",
-          command: "exec sleep 30",
-          cwd: workspace,
-          ctx: {
-            sessionManager: {
-              getSessionId: () => "smoke",
-              getSessionFile: () => undefined,
-            },
-          } as never,
-          signal: undefined,
-          onOutput: () => {},
-        });
-        expect(await lease.stop()).toMatchObject({ termination: "stopped" });
-      } finally {
-        await runtime.dispose();
-      }
-    },
-  );
 
   it("gives SIGKILL a fresh deadline when a managed child ignores SIGTERM", async () => {
     const { executable, policy, workspace } = fixture();

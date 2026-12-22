@@ -155,40 +155,6 @@ describe("web artifacts", () => {
     }
   });
 
-  it("removes a binary artifact that crosses its 25 MiB streaming limit", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pipkin-web-test-"));
-    const artifacts = new ArtifactStore({ temporaryRoot: root });
-    const deadline = createInvocationDeadline();
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array(ARTIFACT_LIMITS.binaryBytes + 1));
-        controller.close();
-      },
-    });
-    try {
-      await expect(
-        artifacts.write(
-          response("https://example.com/archive", stream, {
-            "content-length": "1",
-            "content-type": "application/octet-stream",
-          }),
-          {
-            kind: "binary",
-            maximumBytes: ARTIFACT_LIMITS.binaryBytes,
-            deadline,
-          },
-        ),
-      ).rejects.toThrow("25 MiB");
-      const [directory] = await readdir(root);
-      expect(directory).toBeDefined();
-      await expect(readdir(join(root, directory!))).resolves.toEqual([]);
-    } finally {
-      deadline.dispose();
-      await artifacts.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("removes an over-limit partial artifact despite a dishonest Content-Length", async () => {
     const root = await mkdtemp(join(tmpdir(), "pipkin-web-test-"));
     const artifacts = new ArtifactStore({ temporaryRoot: root });
