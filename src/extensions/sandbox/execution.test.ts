@@ -119,6 +119,25 @@ describe("retained Bash", () => {
       true,
     );
   });
+  it("retains the start of a noisy failure even when the displayed tail omits it", async () => {
+    const f = fixture();
+    const result = await f.run(
+      "printf 'first error\\n'; awk 'BEGIN { for (i=0;i<3000;i++) print \"draining queue\" }'; exit 1",
+      "status",
+    );
+    const payload = result.structuredContent;
+    expect(payload.truncated).toBe(true);
+    expect(payload.output).not.toContain("first error");
+    if (payload.retention !== "retained") {
+      throw new Error("capture failed");
+    }
+    expect(f.scope.read(payload.outputRef, f.ctx)).toMatchObject({
+      text: "first error\n" + "draining queue\n".repeat(3000),
+      truncated: false,
+      droppedBytes: 0,
+    });
+  });
+
   it("retains timeout/cancellation diagnostics and rejects invalid commands before dispatch", async () => {
     const f = fixture();
     const timed = await f.run("printf before; sleep 10", "status", 0.02);
