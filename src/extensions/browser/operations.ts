@@ -55,7 +55,7 @@ const actionDescriptions: Record<Action, string> = {
   type: "Type bounded text sequentially into one strict target without clearing first, for interactions that need individual key events; supplied text is never echoed in Headless Browser results.",
   press: "Press a bounded key on the active page or one strict target.",
   select:
-    "Select existing options on one strict target; values are not echoed in the result.",
+    "Select existing options by exact label or value on one strict target; selections are not echoed.",
   scroll:
     "Scroll the viewport or one strict target by bounded non-zero CSS-pixel deltas.",
   wait: "Wait for a structured rendered-state condition, not a fixed sleep or action retry. Semantic targets may wait for elements to appear; snapshot refs must already be valid. Timeout is an error.",

@@ -293,12 +293,13 @@ export const actionParameters = {
       Type.String({
         maxLength: LIMITS.selectValueChars,
         description:
-          "Existing option value, at most 500 characters; not echoed.",
+          "Exact, case-sensitive option label or value, at most 500 characters; not echoed.",
       }),
       {
         minItems: 1,
         maxItems: LIMITS.selectValues,
-        description: "One to 20 existing option values to select.",
+        description:
+          "One to 20 options. Use the visible label rather than guessing the underlying value.",
       },
     ),
   }),

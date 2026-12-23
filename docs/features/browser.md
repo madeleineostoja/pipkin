@@ -58,20 +58,20 @@ Listeners retain the newest 100 normalized console warnings/errors, uncaught pag
 
 ## Action operations
 
-| Tool                                                        | Inputs and behavior                                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `headless_browser_navigate`                                 | Required credential-free HTTP(S) `url`; navigate the active page to `domcontentloaded`. |
-| `headless_browser_history`                                  | Required `action`: `back`, `forward`, or `reload`; wait for `domcontentloaded`.         |
-| `headless_browser_click`, `headless_browser_hover`          | Required strict `target`; preserve actionability without force.                         |
-| `headless_browser_set_checked`                              | Required `target` and boolean `checked`.                                                |
-| `headless_browser_fill`, `headless_browser_type`            | Required `target`, bounded text `value`; never echo supplied text.                      |
-| `headless_browser_press`                                    | Required bounded `key`, optional `target`; otherwise press on the active page.          |
-| `headless_browser_select`                                   | Required `target`, 1–20 existing option `values`; values are not echoed.                |
-| `headless_browser_scroll`                                   | Required integer `deltaX`/`deltaY`, each ±10,000 and not both zero; optional `target`.  |
-| `headless_browser_wait`                                     | Required closed `condition`, optional `timeoutMs`; read-only, timeout is an error.      |
-| `headless_browser_viewport`                                 | Required integer `width`/`height` within viewport bounds.                               |
-| `headless_browser_open_tab`                                 | Optional validated HTTP(S) `url`; creates/activates a tab, returns its `tabId`.         |
-| `headless_browser_switch_tab`, `headless_browser_close_tab` | Required existing opaque `tabId`. Return active page identity.                          |
+| Tool                                                        | Inputs and behavior                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `headless_browser_navigate`                                 | Required credential-free HTTP(S) `url`; navigate the active page to `domcontentloaded`.                       |
+| `headless_browser_history`                                  | Required `action`: `back`, `forward`, or `reload`; wait for `domcontentloaded`.                               |
+| `headless_browser_click`, `headless_browser_hover`          | Required strict `target`; preserve actionability without force.                                               |
+| `headless_browser_set_checked`                              | Required `target` and boolean `checked`.                                                                      |
+| `headless_browser_fill`, `headless_browser_type`            | Required `target`, bounded text `value`; never echo supplied text.                                            |
+| `headless_browser_press`                                    | Required bounded `key`, optional `target`; otherwise press on the active page.                                |
+| `headless_browser_select`                                   | Required `target`, 1–20 exact, case-sensitive option labels or values in `values`; selections are not echoed. |
+| `headless_browser_scroll`                                   | Required integer `deltaX`/`deltaY`, each ±10,000 and not both zero; optional `target`.                        |
+| `headless_browser_wait`                                     | Required closed `condition`, optional `timeoutMs`; read-only, timeout is an error.                            |
+| `headless_browser_viewport`                                 | Required integer `width`/`height` within viewport bounds.                                                     |
+| `headless_browser_open_tab`                                 | Optional validated HTTP(S) `url`; creates/activates a tab, returns its `tabId`.                               |
+| `headless_browser_switch_tab`, `headless_browser_close_tab` | Required existing opaque `tabId`. Return active page identity.                                                |
 
 `headless_browser_fill` replaces existing field contents; `headless_browser_type` types sequentially without clearing first, for interactions that need individual key events.
 
@@ -97,7 +97,7 @@ Disconnect/reset/context recreation loses tabs, refs and diagnostics. Results ex
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Viewport               | Default `1440×900`, scale factor 1; width 320–2560, height 240–1600 CSS pixels.                                                                |
 | Deadlines              | Launch/navigation 30s; element 10s; wait default 10s, range 100–120000 ms.                                                                     |
-| Form/key/select/scroll | Form text 20,000 chars; keys 100; 1–20 option values up to 500 chars; deltas ±10,000, not both zero.                                           |
+| Form/key/select/scroll | Form text 20,000 chars; keys 100; 1–20 option labels or values up to 500 chars; deltas ±10,000, not both zero.                                 |
 | URL/target/name/tab ID | 2,000 / 1,000 / 500 / 128 chars.                                                                                                               |
 | Snapshot/text          | 16,000 chars and 600 lines; snapshot depth 1–20, default 10.                                                                                   |
 | Element                | HTML 12,000 chars; text 16,000/600 lines; value/styles/curated attribute values 1,000 chars each; up to 32 requested style names of 128 chars. |
