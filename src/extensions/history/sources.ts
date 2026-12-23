@@ -1,32 +1,21 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { gitProjectKey } from "#lib/git";
-import {
-  parseTranscript,
-  recordedProject,
-  type Transcript,
-} from "./transcript.ts";
+import { parseTranscript, type Transcript } from "./transcript.ts";
 
 export type Candidate = { path: string };
 export type Source = {
   candidate: Candidate;
-  legacyCwd: string | null;
   stamp: string;
-  size: number;
   transcript: Transcript;
 };
 
-export async function fileStat(path: string) {
+export async function fileStamp(path: string) {
   const item = await stat(path, { bigint: true }).catch(() => undefined);
   if (!item?.isFile()) {
     return undefined;
   }
-  return {
-    stamp: [item.dev, item.ino, item.size, item.mtimeNs, item.ctimeNs].join(
-      ":",
-    ),
-    size: Number(item.size),
-  };
+  return [item.dev, item.ino, item.size, item.mtimeNs, item.ctimeNs].join(":");
 }
 
 async function* sessionFiles(directory: string) {
@@ -63,46 +52,31 @@ export async function* candidates(
   }
 }
 
-export function sourceLoader(project: string) {
+export function legacyProjectResolver() {
   const projectsByCwd = new Map<string, ReturnType<typeof gitProjectKey>>();
-  async function belongs(cwd: string) {
+  return async (cwd: string) => {
     if (!isAbsolute(cwd)) {
-      return false;
+      return null;
     }
-    if (!projectsByCwd.has(cwd)) {
-      projectsByCwd.set(cwd, gitProjectKey(cwd));
+    let project = projectsByCwd.get(cwd);
+    if (!project) {
+      project = gitProjectKey(cwd);
+      projectsByCwd.set(cwd, project);
     }
-    return (await projectsByCwd.get(cwd)) === project;
+    return (await project) ?? null;
+  };
+}
+
+export async function loadSource(
+  candidate: Candidate,
+  stamp: string,
+): Promise<Source | undefined> {
+  try {
+    const transcript = parseTranscript(await readFile(candidate.path, "utf8"));
+    if (transcript && stamp === (await fileStamp(candidate.path))) {
+      return { candidate, stamp, transcript };
+    }
+  } catch {
+    return undefined;
   }
-  async function load(
-    candidate: Candidate,
-    onIneligible?: (cwd: string | null) => void,
-  ): Promise<Source | undefined> {
-    try {
-      const initial = await fileStat(candidate.path);
-      if (!initial) {
-        return undefined;
-      }
-      const transcript = parseTranscript(
-        await readFile(candidate.path, "utf8"),
-      );
-      if (
-        !transcript ||
-        initial.stamp !== (await fileStat(candidate.path))?.stamp
-      ) {
-        return undefined;
-      }
-      const { cwd } = transcript.header;
-      const recorded = recordedProject(transcript);
-      const legacyCwd = recorded ? null : cwd;
-      if (recorded ? recorded !== project : !(await belongs(cwd))) {
-        onIneligible?.(legacyCwd);
-        return undefined;
-      }
-      return { candidate, ...initial, transcript, legacyCwd };
-    } catch {
-      return undefined;
-    }
-  }
-  return { load, belongs };
 }

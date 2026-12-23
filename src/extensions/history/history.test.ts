@@ -77,7 +77,9 @@ it("groups long investigations, keeps mixed evidence and suppresses only identif
       expect((await history.search(query)).results).toHaveLength(1);
     }
     expect(
-      (await history.search("repeated", 2)).results.map((hit) => hit.kind),
+      (await history.search("repeated", { limit: 2 })).results.map(
+        (hit) => hit.kind,
+      ),
     ).toEqual(["dialogue", "result"]);
     const hit = (await history.search("E_BUSY")).results[0]!;
     expect(hit.dialogue.map((item) => item.text)).toEqual([
@@ -125,12 +127,17 @@ it("embeds only changed dialogue, invalidates edited and incompatible inputs, an
       first,
       join(agentDir, "sessions", "vectors"),
     );
+    const outside = SessionManager.create(
+      fixture.root,
+      join(agentDir, "sessions", "outside"),
+    );
+    say(outside, "watcher settings in a different project");
     const original = say(session, "permission for file watchers");
     session.appendMessage(
       fauxAssistantMessage(fauxToolCall("bash", { command: "secretcommand" })),
     );
     const search = (signal?: AbortSignal) =>
-      history.search("missingterm", 6, signal, "file access");
+      history.search("missingterm", { signal, purpose: "file access" });
     const file = join(history.directory, "index.sqlite");
     expect((await history.search("missingterm")).results).toEqual([]);
     expect(embed).not.toHaveBeenCalled();
@@ -138,6 +145,31 @@ it("embeds only changed dialogue, invalidates edited and incompatible inputs, an
     expect(hit.kind).toBe("semantic");
     expect(embed.mock.calls.flat(2)).not.toContainEqual(
       expect.stringContaining("secretcommand"),
+    );
+    expect(embed.mock.calls.flat(2)).not.toContain(
+      "watcher settings in a different project",
+    );
+    embed.mockClear();
+    expect(
+      (
+        await history.search("missingterm", {
+          scope: "global",
+          purpose: "watcher settings in a different project",
+        })
+      ).results,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: outside.getSessionId(),
+          kind: "semantic",
+        }),
+      ]),
+    );
+    expect(embed.mock.calls.slice(1).flat(2)).toContain(
+      "watcher settings in a different project",
+    );
+    expect(embed.mock.calls.flat(2)).not.toContain(
+      "permission for file watchers",
     );
     embed.mockClear();
     expect((await search()).mode).toBe("hybrid");
@@ -154,7 +186,7 @@ it("embeds only changed dialogue, invalidates edited and incompatible inputs, an
     );
     const db = new DatabaseSync(file);
     try {
-      expect(db.prepare("SELECT count(*) AS n FROM vectors").get()?.n).toBe(1);
+      expect(db.prepare("SELECT count(*) AS n FROM vectors").get()?.n).toBe(2);
       db.exec("UPDATE vectors SET model='incompatible'");
     } finally {
       db.close();
@@ -171,7 +203,7 @@ it("embeds only changed dialogue, invalidates edited and incompatible inputs, an
     expect((await search()).mode).toBe("lexical_fallback");
     embed.mockRejectedValueOnce(new Error("unavailable"));
     expect(
-      await history.search("second", 1, undefined, "message"),
+      await history.search("second", { limit: 1, purpose: "message" }),
     ).toMatchObject({
       mode: "lexical_fallback",
       results: [{ excerpt: "second message" }],
@@ -269,7 +301,74 @@ it("finds prior work across linked checkouts without merging siblings or exposin
   }
 });
 
-it("finds recorded work from a removed worktree without exposing a broken transcript", async () => {
+it("applies project scope before limiting matches and opens global evidence outside Git", async () => {
+  const fixture = createGitWorktrees();
+  const { root, first, second, agentDir, git } = fixture;
+  try {
+    const clone = join(root, "clone");
+    git(root, "clone", "-q", first, clone);
+    const other = SessionManager.create(
+      clone,
+      join(agentDir, "sessions", "clone"),
+    );
+    const local = SessionManager.create(
+      first,
+      join(agentDir, "sessions", "local"),
+    );
+    const nonGit = SessionManager.create(
+      root,
+      join(agentDir, "sessions", "outside"),
+    );
+    // Single-entry matches outrank exchange-wide ones; flood the unfiltered window.
+    for (let n = 0; n < 8; n++) {
+      say(other, "scopeprobe sharedword " + n);
+    }
+    say(local, "scopeprobe");
+    local.appendMessage(fauxAssistantMessage("sharedword"));
+    say(nonGit, "standalone scopeprobe");
+
+    const project = await createHistory({ cwd: second, agentDir });
+    const localSearch = await project.search("scopeprobe sharedword", {
+      limit: 1,
+    });
+    expect(localSearch).toMatchObject({
+      scope: "project",
+      results: [{ source: local.getSessionId(), kind: "discussion" }],
+      truncated: false,
+    });
+
+    const outside = await createHistory({ cwd: root, agentDir });
+    await expect(outside.search("scopeprobe")).rejects.toThrow(
+      "requires a local Git worktree",
+    );
+    const globalSearch = await outside.search("scopeprobe", {
+      scope: "global",
+      limit: 12,
+    });
+    expect(globalSearch.scope).toBe("global");
+    expect(new Set(globalSearch.results.map((hit) => hit.source))).toEqual(
+      new Set([
+        local.getSessionId(),
+        other.getSessionId(),
+        nonGit.getSessionId(),
+      ]),
+    );
+    const hit = globalSearch.results.find(
+      (result) => result.source === other.getSessionId(),
+    )!;
+    const opened = await outside.inspect(hit.reference);
+    expect(opened?.provenance).toMatchObject({ checkout: clone });
+    const anchor = opened?.exchange.find(
+      (entry) => entry.reference === hit.reference,
+    );
+    expect(anchor?.text).toContain("scopeprobe sharedword");
+    expect(await project.inspect(hit.reference)).toEqual(opened);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+it("keeps missing legacy worktrees searchable only globally, without exposing a broken transcript", async () => {
   const fixture = createGitWorktrees();
   const { first, second, agentDir, git } = fixture;
   try {
@@ -297,18 +396,23 @@ it("finds recorded work from a removed worktree without exposing a broken transc
     git(first, "worktree", "remove", second);
     expect(
       (
-        await history.search(
-          "legacycheckout",
-          1,
-          undefined,
-          "legacycheckout rememberedcheckout",
-        )
+        await history.search("legacycheckout", {
+          limit: 1,
+          purpose: "legacycheckout rememberedcheckout",
+        })
       ).results,
     ).toMatchObject([{ source: known.getSessionId() }]);
     expect((await history.search("rememberedcheckout")).results).toHaveLength(
       1,
     );
-    expect((await history.search("malformedomission")).results).toEqual([]);
+    expect((await history.search("legacycheckout")).results).toEqual([]);
+    const saved = (await history.search("legacycheckout", { scope: "global" }))
+      .results[0]!;
+    expect(saved.source).toBe(legacy.getSessionId());
+    expect(await history.inspect(saved.reference)).toBeDefined();
+    expect(
+      (await history.search("malformedomission", { scope: "global" })).results,
+    ).toEqual([]);
   } finally {
     fixture.cleanup();
   }

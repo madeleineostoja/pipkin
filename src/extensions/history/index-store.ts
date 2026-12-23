@@ -10,7 +10,8 @@ import type { Candidate, Source } from "./sources.ts";
 
 export type IndexedSource = Candidate & {
   stamp: string;
-  session: string | null;
+  session: string;
+  project: string | null;
   legacyCwd: string | null;
 };
 
@@ -51,7 +52,7 @@ export async function withIndexFiles<T>(
   }
 }
 
-export function openIndex(directory: string) {
+export function openIndex(directory: string, project?: string) {
   const db = new DatabaseSync(join(directory, "index.sqlite"));
   try {
     db.exec("PRAGMA busy_timeout = 1000; PRAGMA journal_mode = WAL;");
@@ -60,7 +61,7 @@ export function openIndex(directory: string) {
     db.exec(`
       BEGIN IMMEDIATE;
       ${
-        version !== 5
+        version !== 6
           ? `
         DROP TABLE IF EXISTS entries;
         DROP TABLE IF EXISTS evidence;
@@ -69,12 +70,13 @@ export function openIndex(directory: string) {
       `
           : ""
       }
-      PRAGMA user_version = 5;
+      PRAGMA user_version = 6;
       CREATE TABLE IF NOT EXISTS vectors (key TEXT PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS sources (
-        path TEXT PRIMARY KEY, stamp TEXT NOT NULL, session TEXT, legacyCwd TEXT
+        path TEXT PRIMARY KEY, stamp TEXT NOT NULL, session TEXT NOT NULL, project TEXT, legacyCwd TEXT
       );
       CREATE INDEX IF NOT EXISTS sources_by_session ON sources(session);
+      CREATE INDEX IF NOT EXISTS sources_by_project ON sources(project);
       CREATE TABLE IF NOT EXISTS entries (
         id INTEGER PRIMARY KEY, path TEXT NOT NULL, tip TEXT NOT NULL,
         entry TEXT NOT NULL, digest TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, embedding TEXT
@@ -90,7 +92,7 @@ export function openIndex(directory: string) {
       END;
       COMMIT;
     `);
-    return new HistoryIndex(db);
+    return new HistoryIndex(db, project);
   } catch (error) {
     db.close();
     throw error;
@@ -98,7 +100,17 @@ export function openIndex(directory: string) {
 }
 
 export class HistoryIndex {
-  constructor(private readonly db: DatabaseSync) {}
+  private readonly projectFilter: string;
+  private readonly projectParams: string[];
+
+  constructor(
+    private readonly db: DatabaseSync,
+    project?: string,
+  ) {
+    this.projectFilter =
+      project === undefined ? "" : " AND sources.project = ?";
+    this.projectParams = project === undefined ? [] : [project];
+  }
 
   close() {
     this.db.close();
@@ -116,8 +128,10 @@ export class HistoryIndex {
 
   bySession(session: string): IndexedSource | undefined {
     const rows = this.db
-      .prepare("SELECT * FROM sources WHERE session = ? LIMIT 2")
-      .all(session) as IndexedSource[];
+      .prepare(
+        `SELECT * FROM sources WHERE session = ?${this.projectFilter} LIMIT 2`,
+      )
+      .all(session, ...this.projectParams) as IndexedSource[];
     return rows.length === 1 ? rows[0] : undefined;
   }
 
@@ -125,7 +139,13 @@ export class HistoryIndex {
     this.transaction(() => this.removeRows(path));
   }
 
-  replace(source: Source) {
+  setProject(path: string, project: string | null) {
+    this.db
+      .prepare("UPDATE sources SET project = ? WHERE path = ?")
+      .run(project, path);
+  }
+
+  replace(source: Source, project: string | null, legacyCwd: string | null) {
     const {
       candidate: { path },
       stamp,
@@ -135,9 +155,9 @@ export class HistoryIndex {
       this.removeRows(path);
       this.db
         .prepare(
-          "INSERT INTO sources(path, stamp, session,legacyCwd) VALUES (?, ?, ?,?)",
+          "INSERT INTO sources(path, stamp, session, project, legacyCwd) VALUES (?, ?, ?, ?, ?)",
         )
-        .run(path, stamp, transcript.header.id, source.legacyCwd);
+        .run(path, stamp, transcript.header.id, project, legacyCwd);
       const append = this.db.prepare(
         "INSERT INTO entries(path, tip, entry, digest, kind, body, embedding) VALUES (?, ?, ?, ?, ?, ?, ?)",
       );
@@ -205,9 +225,10 @@ export class HistoryIndex {
     const rows = this.db
       .prepare(
         `SELECT embedding AS key, vector, CASE WHEN vector IS NULL THEN body END AS body
- FROM entries LEFT JOIN vectors ON vectors.key=embedding WHERE embedding IS NOT NULL GROUP BY embedding`,
+ FROM sources JOIN entries USING(path) LEFT JOIN vectors ON vectors.key=embedding
+ WHERE embedding IS NOT NULL${this.projectFilter} GROUP BY embedding`,
       )
-      .all() as {
+      .all(...this.projectParams) as {
       key: string;
       vector: Uint8Array | null;
       body: string | null;
@@ -242,9 +263,10 @@ export class HistoryIndex {
   semanticCandidates() {
     return this.db
       .prepare(
-        `SELECT path,tip,entry,digest,embedding,'' AS excerpt,'semantic' AS kind FROM entries WHERE embedding IS NOT NULL ORDER BY path,id`,
+        `SELECT path,tip,entry,digest,embedding,'' AS excerpt,'semantic' AS kind
+ FROM sources JOIN entries USING(path) WHERE embedding IS NOT NULL${this.projectFilter} ORDER BY path,entries.id`,
       )
-      .all() as (Match & { embedding: string })[];
+      .all(...this.projectParams) as (Match & { embedding: string })[];
   }
 
   search(expression: string, limit: number): Match[] {
@@ -255,7 +277,8 @@ export class HistoryIndex {
         SELECT path, tip, entry, digest, kind, snippet(evidence, 0, '', '', ' … ', 24) AS excerpt,
           CASE kind WHEN 'dialogue' THEN 0 WHEN 'discussion' THEN 1 WHEN 'result' THEN 2 ELSE 3 END AS priority,
           rank AS score, entries.id
-        FROM evidence JOIN entries ON entries.id = evidence.rowid WHERE evidence MATCH ?
+        FROM evidence JOIN entries ON entries.id = evidence.rowid JOIN sources USING(path)
+        WHERE evidence MATCH ?${this.projectFilter}
       ), ranked AS (
         SELECT *, row_number() OVER (PARTITION BY path, digest ORDER BY priority, score, id) AS position FROM matches
       )
@@ -263,18 +286,7 @@ export class HistoryIndex {
       ORDER BY priority, score, path, id LIMIT ?
     `,
       )
-      .all(expression, limit) as Match[];
-  }
-
-  ignore(candidate: Candidate, stamp: string, legacyCwd: string | null) {
-    this.transaction(() => {
-      this.removeRows(candidate.path);
-      this.db
-        .prepare(
-          "INSERT INTO sources(path, stamp, session,legacyCwd) VALUES (?, ?, NULL,?)",
-        )
-        .run(candidate.path, stamp, legacyCwd);
-    });
+      .all(expression, ...this.projectParams, limit) as Match[];
   }
 
   private removeRows(path: string) {

@@ -37,13 +37,13 @@ Enable native `codemode`/`tool_search` discovery with `codemode.mode: "on"`. See
 
 ### History and research
 
-- **Project History** lets the main agent find earlier exchanges by keywords or meaning and inspect saved evidence across worktrees without resuming the original session.
+- **History** lets the main agent find earlier exchanges by keywords or meaning and inspect saved evidence without resuming the original session. Search defaults to the current Git project and can opt into all discoverable saved Pi sessions.
 - Research uses user-configured native documentation MCP, existing `gh` authentication, and `npm search --json`; Pipkin has no research credential abstraction.
 - **Web Fetch** retrieves bounded, structured readable content from one public URL without authentication or page JavaScript, and contains noisy extractor console output.
 - **Headless Browser** lazily opens a separate browser session with a valid locale for local applications, page state, visual evidence, and navigation.
 - **LSP** provides read-only definitions, references, symbols, types, hover information, and diagnostics for supported languages.
 
-[Project History →](docs/features/history.md) · [Native research setup →](docs/configuration.md#native-research-setup) · [Web Fetch →](docs/features/web-fetch.md) · [Headless Browser →](docs/features/browser.md) · [Workflow tools →](docs/features/workflow-tools.md)
+[History →](docs/features/history.md) · [Native research setup →](docs/configuration.md#native-research-setup) · [Web Fetch →](docs/features/web-fetch.md) · [Headless Browser →](docs/features/browser.md) · [Workflow tools →](docs/features/workflow-tools.md)
 
 ### Native external capabilities
 
@@ -115,7 +115,7 @@ Read the [Safety guide](docs/features/safety.md) before relying on these boundar
 - [Configuration and state](docs/configuration.md)
 - [Safety](docs/features/safety.md)
 - [Context](docs/features/context.md)
-- [Project History](docs/features/history.md)
+- [History](docs/features/history.md)
 
 - [Native research setup](docs/configuration.md#native-research-setup)
 - [Web Fetch](docs/features/web-fetch.md)

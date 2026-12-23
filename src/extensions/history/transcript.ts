@@ -8,6 +8,7 @@ import {
 import { boundedPreview, parseOutputReference } from "#context/retained-output";
 
 export const projectEntryType = "pipkin:history-project:v1";
+export type HistoryScope = "project" | "global";
 const sourceIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 const evidenceBytes = 12 * 1024;
 
@@ -260,9 +261,10 @@ export function evidenceReference(
   tip: string,
   entry: EvidenceEntry,
   key: string,
+  scope: HistoryScope,
 ) {
   return (
-    "history:v1:" +
+    (scope === "global" ? "history:global:v1:" : "history:v1:") +
     Buffer.from(JSON.stringify([source, tip, entry.id, key])).toString(
       "base64url",
     )
@@ -270,13 +272,13 @@ export function evidenceReference(
 }
 
 export function evidencePointer(reference: string) {
-  const match = /^history:v1:([a-zA-Z0-9_-]{1,700})$/.exec(reference);
+  const match = /^history:(global:)?v1:([a-zA-Z0-9_-]{1,700})$/.exec(reference);
   if (!match) {
     return undefined;
   }
   try {
     const decoded: unknown = JSON.parse(
-      Buffer.from(match[1]!, "base64url").toString("utf8"),
+      Buffer.from(match[2]!, "base64url").toString("utf8"),
     );
     if (
       !Array.isArray(decoded) ||
@@ -295,7 +297,8 @@ export function evidencePointer(reference: string) {
       string,
       string,
     ];
-    return { source, tip, entry, digest };
+    const scope: HistoryScope = match[1] ? "global" : "project";
+    return { source, tip, entry, digest, scope };
   } catch {
     return undefined;
   }

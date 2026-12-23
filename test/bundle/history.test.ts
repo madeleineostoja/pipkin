@@ -24,9 +24,9 @@ const factories = () => [
   createCodemodeExtension({ mode: "on" }),
 ];
 
-it("finds a saved session from a sibling worktree and only opens its authentic captured evidence", async () => {
+it("finds a saved session globally outside Git and only opens its authentic captured evidence", async () => {
   const fixture = createGitWorktrees();
-  const { first, second } = fixture;
+  const { first, root } = fixture;
   const sourceHarness = await createManagedSessionHarness(
     [
       fauxAssistantMessage(
@@ -170,9 +170,12 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
             "codemode",
             {
               code: `
-        const semantic = await tools.history_search({query:"nonexistenttoken",purpose:"review proof investigation"});
+        const local = await tools.history_search({query:"investigation complete"});
+        if (local.ok || !local.error.message.includes("requires a local Git worktree")) throw new Error("project search did not stay scoped: " + JSON.stringify(local));
+        const semantic = await tools.history_search({scope:"global",query:"nonexistenttoken",purpose:"review proof investigation"});
         if (semantic.mode !== "hybrid" || !semantic.results.some(item => item.dialogue.some(line => line.text === "review investigation complete"))) throw new Error("missing semantic evidence: " + JSON.stringify(semantic));
-        const search = await tools.history_search({query:"investigation complete"});
+        const search = await tools.history_search({scope:"global",query:"investigation complete"});
+        if (search.scope !== "global") throw new Error("search scope missing: " + JSON.stringify(search));
         const hit = search.results.find(item => item.role === "assistant");
         if (!hit) throw new Error("saved investigation not found: " + JSON.stringify(search));
         const archive = await tools.history_read({reference:hit.reference});
@@ -192,7 +195,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
           [before.getSessionId(), false],
           [omitted.getSessionId(), false],
         ])}) {
-          const links = await tools.history_search({query: available ? "foreign evidence" : "quoted result", limit:12});
+          const links = await tools.history_search({scope:"global",query: available ? "foreign evidence" : "quoted result", limit:12});
           const result = links.results.find(item => item.source === source && item.role === "toolResult");
           if (!result) throw new Error("missing fork evidence: " + JSON.stringify(links));
           const fork = await tools.history_read({reference:result.reference,selection:{type:"exchange",radius:0}});
@@ -200,7 +203,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
           const read = await tools.history_read({reference:result.reference,selection:{type:"output",outputReference:${JSON.stringify(foreign)}}});
           if (read.ok !== available) throw new Error("unexpected fork capture availability: " + JSON.stringify(read));
         }
-        text("read historical evidence from a sibling worktree");
+        text("read global historical evidence from outside Git");
       `,
             },
             { id: "historical-evidence" },
@@ -211,7 +214,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
       { extensionFactories: factories() },
     );
     const { session } = await fresh.createSession({
-      cwd: second,
+      cwd: root,
       tools: ["codemode", "history_search", "history_read"],
     });
     try {
@@ -227,7 +230,7 @@ it("finds a saved session from a sibling worktree and only opens its authentic c
               {
                 type: "text",
                 text: expect.stringContaining(
-                  "read historical evidence from a sibling worktree",
+                  "read global historical evidence from outside Git",
                 ),
               },
             ]),

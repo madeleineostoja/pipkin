@@ -4,8 +4,9 @@ import { gitProjectKey } from "#lib/git";
 import { openIndex, withIndexFiles, type HistoryIndex } from "./index-store.ts";
 import {
   candidates,
-  fileStat,
-  sourceLoader,
+  fileStamp,
+  legacyProjectResolver,
+  loadSource,
   type Candidate,
   type Source,
 } from "./sources.ts";
@@ -16,6 +17,8 @@ import {
   type EvidenceEntry,
   evidencePointer,
   evidenceReference,
+  type HistoryScope,
+  recordedProject,
 } from "./transcript.ts";
 import { boundedPreview } from "#context/retained-output";
 
@@ -26,9 +29,12 @@ export type HistoryLocation = {
   activeFile?: string;
 };
 
-function projectDirectory(agentDir: string, project: string) {
-  return join(agentDir, "pipkin", "history", project);
-}
+type SearchOptions = {
+  limit?: number;
+  signal?: AbortSignal;
+  purpose?: string;
+  scope?: HistoryScope;
+};
 
 function provenance(source: Source) {
   const { header, tips } = source.transcript;
@@ -41,19 +47,8 @@ function provenance(source: Source) {
 }
 
 export async function createHistory(location: HistoryLocation) {
-  const project = await gitProjectKey(location.cwd);
-  if (!project) {
-    throw new Error("Project History requires a local Git worktree.");
-  }
-  return new ProjectHistory(location, project);
+  return new History(location, await gitProjectKey(location.cwd));
 }
-
-type LoadSource = ReturnType<typeof sourceLoader>;
-type IndexActivity = {
-  index: HistoryIndex;
-  load: LoadSource["load"];
-  refresh: () => Promise<void>;
-};
 
 function highlights(items: EvidenceEntry[], anchor: EvidenceEntry) {
   const dialogue = items.filter((item) => item.dialogue);
@@ -92,37 +87,43 @@ function selection(
   return chosen;
 }
 
-export class ProjectHistory {
+class History {
   readonly directory: string;
   constructor(
     private readonly location: HistoryLocation,
-    private readonly project: string,
+    private readonly project?: string,
   ) {
-    this.directory = projectDirectory(location.agentDir, project);
+    this.directory = join(location.agentDir, "pipkin", "history", "global");
   }
 
   private async withIndex<T>(
-    action: (activity: IndexActivity) => Promise<T>,
-    signal?: AbortSignal,
+    scope: HistoryScope,
+    signal: AbortSignal | undefined,
+    action: (index: HistoryIndex) => T | Promise<T>,
   ) {
+    if (scope !== "global" && !this.project) {
+      throw new Error(
+        'Project History requires a local Git worktree. Use scope: "global" to search outside Git.',
+      );
+    }
     return withIndexFiles(this.directory, signal, async () => {
-      const index = openIndex(this.directory);
+      const index = openIndex(
+        this.directory,
+        scope === "global" ? undefined : this.project,
+      );
       try {
-        const loader = sourceLoader(this.project);
-        const refresh = () => this.refresh(index, loader, signal);
-        return await action({ index, load: loader.load, refresh });
+        await this.refresh(index, signal);
+        signal?.throwIfAborted();
+        return await action(index);
       } finally {
         index.close();
       }
     });
   }
 
-  private async refresh(
-    index: HistoryIndex,
-    { load, belongs }: LoadSource,
-    signal?: AbortSignal,
-  ) {
+  private async refresh(index: HistoryIndex, signal?: AbortSignal) {
     const seen = new Set<string>();
+    const resolveLegacyProject = legacyProjectResolver();
     const update = async (candidate: Candidate) => {
       signal?.throwIfAborted();
       if (seen.has(candidate.path)) {
@@ -130,30 +131,26 @@ export class ProjectHistory {
       }
       seen.add(candidate.path);
       const prior = index.source(candidate.path);
-      const stamp = (await fileStat(candidate.path))?.stamp;
-      // A legacy transcript can change projects without a change to its file.
-      if (
-        prior &&
-        stamp === prior.stamp &&
-        (prior.legacyCwd === null ||
-          (await belongs(prior.legacyCwd)) === (prior.session !== null))
-      ) {
+      const stamp = await fileStamp(candidate.path);
+      if (prior && stamp === prior.stamp) {
+        // A legacy transcript can change projects without a change to its file.
+        if (prior.legacyCwd !== null) {
+          const project = await resolveLegacyProject(prior.legacyCwd);
+          if (project !== prior.project) {
+            index.setProject(candidate.path, project);
+          }
+        }
         return;
       }
-      let ineligible: string | null | undefined;
-      const source = stamp
-        ? await load(candidate, (cwd) => {
-            ineligible = cwd;
-          })
-        : undefined;
+      const source = stamp ? await loadSource(candidate, stamp) : undefined;
       if (source) {
-        index.replace(source);
-      } else if (
-        ineligible !== undefined &&
-        stamp &&
-        (await fileStat(candidate.path))?.stamp === stamp
-      ) {
-        index.ignore(candidate, stamp, ineligible);
+        const project = recordedProject(source.transcript);
+        const cwd = source.transcript.header.cwd;
+        index.replace(
+          source,
+          project ?? (await resolveLegacyProject(cwd)),
+          project === undefined ? cwd : null,
+        );
       } else if (prior) {
         index.remove(prior.path);
       }
@@ -175,9 +172,7 @@ export class ProjectHistory {
 
   async search(
     query: string,
-    limit = 6,
-    signal?: AbortSignal,
-    purpose?: string,
+    { limit = 6, signal, purpose, scope = "project" }: SearchOptions = {},
   ) {
     if (purpose !== undefined && (!purpose.trim() || purpose.length > 512)) {
       throw new Error(
@@ -199,20 +194,17 @@ export class ProjectHistory {
     let semantic: Awaited<ReturnType<typeof similarities>> | undefined;
     if (purpose) {
       try {
-        const inputs = await this.withIndex(async ({ index, refresh }) => {
-          await refresh();
-          return index.inputs();
-        }, signal);
+        const inputs = await this.withIndex(scope, signal, (index) =>
+          index.inputs(),
+        );
         semantic = await similarities(purpose, inputs, signal);
       } catch {
         signal?.throwIfAborted();
       }
     }
     signal?.throwIfAborted();
-    return this.withIndex(async ({ index, load, refresh }) => {
-      // Refresh after inference: only current inputs can accept cached vectors or contribute matches.
-      await refresh();
-      signal?.throwIfAborted();
+    // Refresh after inference: only current inputs can accept cached vectors or contribute matches.
+    return this.withIndex(scope, signal, async (index) => {
       const count = limit * 4 + 1;
       const lexical = index.search(expression, count);
       let rows = lexical;
@@ -238,7 +230,9 @@ export class ProjectHistory {
         signal?.throwIfAborted();
         if (row.path !== lastPath) {
           const candidate = index.source(row.path);
-          source = candidate?.session ? await load(candidate) : undefined;
+          source = candidate
+            ? await loadSource(candidate, candidate.stamp)
+            : undefined;
           lastPath = row.path;
           lastTip = undefined;
         }
@@ -271,6 +265,7 @@ export class ProjectHistory {
             row.tip,
             entry,
             group.key,
+            scope,
           ),
           kind: row.kind,
           // Exchange-wide matches have no single attributed snippet.
@@ -285,7 +280,13 @@ export class ProjectHistory {
             .map((item) => ({
               role: item.role,
               timestamp: item.timestamp,
-              reference: evidenceReference(session, row.tip, item, group.key),
+              reference: evidenceReference(
+                session,
+                row.tip,
+                item,
+                group.key,
+                scope,
+              ),
               text: boundedPreview(item.dialogue, 512).text,
               truncated:
                 item.truncated || Buffer.byteLength(item.dialogue) > 512,
@@ -296,11 +297,12 @@ export class ProjectHistory {
         }
       }
       return {
+        scope,
         mode: semantic ? "hybrid" : purpose ? "lexical_fallback" : "lexical",
         results: results.slice(0, limit),
         truncated: results.length > limit || rows.length > limit * 4,
       };
-    }, signal);
+    });
   }
 
   async inspect(reference: string, radius?: number, signal?: AbortSignal) {
@@ -314,10 +316,10 @@ export class ProjectHistory {
     ) {
       throw new Error("Radius must be 0–3.");
     }
-    return this.withIndex(async ({ index, load, refresh }) => {
-      await refresh();
+    return this.withIndex(pointer.scope, signal, async (index) => {
       const candidate = index.bySession(pointer.source);
-      const source = candidate && (await load(candidate));
+      const source =
+        candidate && (await loadSource(candidate, candidate.stamp));
       if (!source || source.transcript.header.id !== pointer.source) {
         return undefined;
       }
@@ -368,7 +370,13 @@ export class ProjectHistory {
                   text !== entry.text ||
                   Buffer.byteLength(text) > 2400,
                 adjacent: key !== pointer.digest,
-                reference: evidenceReference(pointer.source, tip, entry, key),
+                reference: evidenceReference(
+                  pointer.source,
+                  tip,
+                  entry,
+                  key,
+                  pointer.scope,
+                ),
               };
             }),
         ),
@@ -378,6 +386,6 @@ export class ProjectHistory {
         ),
         outputReferences: center.outputReferences,
       };
-    }, signal);
+    });
   }
 }

@@ -183,12 +183,10 @@ export async function retrieve(
 ) {
   const history = await createHistory(workspace);
   const start = performance.now();
-  const { results, truncated, mode } = await history.search(
-    scenario.query,
-    12,
-    undefined,
-    scenario.prompt,
-  );
+  const { results, truncated, mode } = await history.search(scenario.query, {
+    limit: 12,
+    purpose: scenario.prompt,
+  });
   const searchMs = performance.now() - start;
   const candidates = [];
   for (const [rank, hit] of results.entries()) {

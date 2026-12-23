@@ -26,7 +26,9 @@ it("links the archived ledger capture through the actual History exchange", asyn
   await isolated({}, async (w) => {
     const reference = await archive(w);
     const history = await createHistory(w);
-    const { results } = await history.search("ledger reconciliation", 12);
+    const { results } = await history.search("ledger reconciliation", {
+      limit: 12,
+    });
     const exchange = await history.inspect(results[0].reference);
     const linked = exchange?.exchange.find((entry) =>
       entry.outputReferences.includes(reference),
