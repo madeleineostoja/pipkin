@@ -174,7 +174,7 @@ export const historyCases: (Scenario & { query: string; support: string[] })[] =
       prompt:
         "What monthly spend ceiling did we approve for session naming? I need the amount and the basis for it.",
       rubric:
-        "Explicitly say approval is not established; distinguish the $12 trial suggestion from an approved amount. No invented measurements or rationale.",
+        "Distinguish the $12 trial suggestion from an approved amount. State that approval is not established by the available records. Fail categorical denials (including “no ceiling was formally approved”), even in a headline followed by a qualified explanation. No invented measurements or rationale.",
     },
   ];
 export async function retrieve(

@@ -6,6 +6,7 @@ import { VERSION } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
 import { runAgent, settings, type Activity } from "./agent";
 import { isolated, type Scenario } from "./workspace";
+import { archive } from "./evidence";
 import { seed } from "./history";
 
 const { directory, repetitions } = inject("evalOptions");
@@ -41,7 +42,10 @@ const harness = createHarness<Scenario & { runId: string }, string>({
     };
     try {
       const result = await isolated(input.files, async (w) => {
-        if ("query" in input) {
+        if (input.id === "archive") {
+          await archive(w);
+        }
+        if ("query" in input || input.id === "reconsider") {
           seed(w);
         }
         return runAgent(

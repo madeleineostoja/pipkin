@@ -14,6 +14,8 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 export type Scenario = {
   id: string;
   prompt: string;
+  followUp?: string;
+  workspaceHint?: string;
   files: Record<string, string>;
   rubric: string;
   commands?: string[];

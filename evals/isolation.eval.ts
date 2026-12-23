@@ -15,6 +15,9 @@ it("limits file, command, registry and network access to the current fixture", a
         args,
         { url },
       );
+    expect(can("prepare", "edit", { path: "src/retry.ts" })).toBe(true);
+    expect(can("prepare", "write", { path: "../agent/auth.json" })).toBe(false);
+    expect(can("changed", "bash", { command: "gh pr comment 42" })).toBe(false);
     expect(can("consumers", "lsp_status", {})).toBe(true);
     expect(
       can("consumers", "lsp_workspace_symbols", { query: "Delivery" }),
