@@ -42,7 +42,7 @@ export async function withIndexFiles<T>(
 ): Promise<T> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const lease = await acquireFileLease(join(directory, "index.lock"), {
-    timeoutMs: 1000,
+    timeoutMs: 30_000,
     signal,
   });
   try {
